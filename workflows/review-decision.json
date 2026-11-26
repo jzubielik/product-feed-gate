@@ -1,0 +1,725 @@
+{
+  "id": "reviewdecision001",
+  "name": "review-decision",
+  "nodes": [
+    {
+      "id": "f1000000-0000-4000-8000-000000000001",
+      "name": "Review decision",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "webhookId": "b0000000-0000-4000-8000-000000000003",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "review",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "reviewbasic001",
+          "name": "review-page"
+        }
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000002",
+      "name": "Read findings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        100
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "findings"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000003",
+      "name": "Read products",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        100
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "products"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000004",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const OPEN = ['needs_review', 'confirmed'];\n// hold: the product stays out of the shop and the partner is told. publish: the suspicion is dropped.\nconst DECISIONS = { hold: 'confirmed', publish: 'dismissed' };\nconst request = $('Review decision').first().json;\nconst body = request.body ?? {};\nconst now = new Date().toISOString();\n\nconst fail = (status, message) => [{ json: { error: true, status, message } }];\n// Only back to the review page, so the form cannot redirect elsewhere.\nconst back = /^\\/webhook\\/review(\\?|$)/.test(body.back ?? '') ? body.back : '/webhook/review';\n\n// The webhook checked the login; its user name is the reviewer.\nconst auth = request.headers?.authorization ?? '';\nconst reviewer = auth.startsWith('Basic ')\n  ? Buffer.from(auth.slice(6), 'base64').toString().split(':')[0]\n  : '';\n\nconst state = DECISIONS[body.decision];\nif (!body.finding || !state) {\n  return fail(400, `send finding and decision (${Object.keys(DECISIONS).join(', ')})`);\n}\nconst findings = $('Read findings')\n  .all()\n  .map((item) => item.json)\n  .filter((f) => f.id !== undefined);\n// The form sends the row id as text.\nconst finding = findings.find((f) => String(f.id) === String(body.finding));\nif (!finding) return fail(404, 'unknown finding');\nif (finding.state !== 'needs_review') return fail(409, `finding is ${finding.state}`);\n\nconst decided = { ...finding, state, decided_by: reviewer, decided_at: now, updated_at: now };\n\n// The reviewer may correct the category the partner is told to move the product to.\nconst category = String(body.category ?? '').trim();\nif (state === 'confirmed' && finding.type === 'category_suspicious' && category) {\n  const tree = $('Read categories')\n    .all()\n    .map((row) => row.json.path);\n  if (!tree.includes(category)) return fail(400, `\"${category}\" is not in the shop's category tree`);\n  const details = JSON.parse(finding.details || '{}');\n  const suggested_by = details.suggested_category === category ? 'model' : 'reviewer';\n  decided.details = JSON.stringify({ ...details, suggested_category: category, suggested_by });\n}\n\nconst sameProduct = (f) => f.partner_id === finding.partner_id && f.product_id === finding.product_id;\nconst othersOpen = findings.some(\n  (f) => sameProduct(f) && f.id !== finding.id && OPEN.includes(f.state),\n);\nconst status = state === 'dismissed' && !othersOpen ? 'accepted' : 'held';\n\n// What this decision changed, for the log of events.\nconst event = (entity, name) => ({\n  at: now,\n  run_id: '',\n  entity,\n  partner_id: finding.partner_id,\n  product_id: finding.product_id,\n  content_hash: finding.content_hash ?? '',\n  finding: entity === 'finding' ? finding.type : '',\n  event: name,\n  actor: reviewer,\n});\nconst events = [event('finding', state)];\nif (status === 'accepted') events.push(event('product', status));\n\nreturn [\n  {\n    json: {\n      error: false,\n      updates: [decided],\n      events,\n      product: {\n        partner_id: finding.partner_id,\n        product_id: finding.product_id,\n        status,\n        decided_by: reviewer,\n      },\n      back,\n    },\n  },\n];"
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000005",
+      "name": "Rejected request",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "r1",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000006",
+      "name": "Split updates",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "fieldToSplitOut": "updates",
+        "include": "noOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000007",
+      "name": "Save findings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "findings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "partner_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.partner_id }}"
+            },
+            {
+              "keyName": "product_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.product_id }}"
+            },
+            {
+              "keyName": "type",
+              "condition": "eq",
+              "keyValue": "={{ $json.type }}"
+            },
+            {
+              "keyName": "content_hash",
+              "condition": "eq",
+              "keyValue": "={{ $json.content_hash }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "partner_id": "={{ $json.partner_id }}",
+            "product_id": "={{ $json.product_id }}",
+            "type": "={{ $json.type }}",
+            "source": "={{ $json.source }}",
+            "details": "={{ $json.details }}",
+            "confidence": "={{ $json.confidence }}",
+            "state": "={{ $json.state }}",
+            "decided_by": "={{ $json.decided_by }}",
+            "decided_at": "={{ $json.decided_at }}",
+            "content_hash": "={{ $json.content_hash }}",
+            "created_at": "={{ $json.created_at }}",
+            "updated_at": "={{ $json.updated_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "partner_id",
+              "displayName": "partner_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "product_id",
+              "displayName": "product_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "type",
+              "displayName": "type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confidence",
+              "displayName": "confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "state",
+              "displayName": "state",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_by",
+              "displayName": "decided_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_at",
+              "displayName": "decided_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content_hash",
+              "displayName": "content_hash",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000008",
+      "name": "Save product",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "products"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "partner_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Decide').first().json.product.partner_id }}"
+            },
+            {
+              "keyName": "product_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Decide').first().json.product.product_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "partner_id": "={{ $('Decide').first().json.product.partner_id }}",
+            "product_id": "={{ $('Decide').first().json.product.product_id }}",
+            "status": "={{ $('Decide').first().json.product.status }}",
+            "decided_by": "={{ $('Decide').first().json.product.decided_by }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "partner_id",
+              "displayName": "partner_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "product_id",
+              "displayName": "product_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_by",
+              "displayName": "decided_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000009",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 303,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Location",
+                "value": "={{ $('Decide').first().json.back }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000010",
+      "name": "Respond error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=Decision not saved: {{ $('Decide').first().json.message }}",
+        "options": {
+          "responseCode": "={{ $('Decide').first().json.status }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000011",
+      "name": "Split events",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        -200
+      ],
+      "parameters": {
+        "fieldToSplitOut": "events",
+        "include": "noOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000012",
+      "name": "Save events",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        -200
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "events"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "at": "={{ $json.at }}",
+            "run_id": "={{ $json.run_id }}",
+            "entity": "={{ $json.entity }}",
+            "partner_id": "={{ $json.partner_id }}",
+            "product_id": "={{ $json.product_id }}",
+            "content_hash": "={{ $json.content_hash }}",
+            "finding": "={{ $json.finding }}",
+            "event": "={{ $json.event }}",
+            "actor": "={{ $json.actor }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "at",
+              "displayName": "at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "entity",
+              "displayName": "entity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "partner_id",
+              "displayName": "partner_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "product_id",
+              "displayName": "product_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content_hash",
+              "displayName": "content_hash",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "finding",
+              "displayName": "finding",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000099",
+      "name": "Read categories",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        550,
+        280
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "categories"
+        },
+        "returnAll": true
+      }
+    }
+  ],
+  "connections": {
+    "Review decision": {
+      "main": [
+        [
+          {
+            "node": "Read findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read findings": {
+      "main": [
+        [
+          {
+            "node": "Read products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read products": {
+      "main": [
+        [
+          {
+            "node": "Read categories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Rejected request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rejected request": {
+      "main": [
+        [
+          {
+            "node": "Respond error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Split updates",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split updates": {
+      "main": [
+        [
+          {
+            "node": "Save findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save findings": {
+      "main": [
+        [
+          {
+            "node": "Save product",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save product": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split events": {
+      "main": [
+        [
+          {
+            "node": "Save events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read categories": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

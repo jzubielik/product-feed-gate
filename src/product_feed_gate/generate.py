@@ -56,9 +56,11 @@ def generate(
     changed_rows: frozenset[int] = frozenset(),
 ) -> list[dict]:
     """Writes the feed; products in changed_rows carry the later date of a correction."""
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    (out_dir / "media").mkdir(parents=True)
+    # Emptied, not removed: a running feed mock has this directory mounted.
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.iterdir():
+        shutil.rmtree(old) if old.is_dir() else old.unlink()
+    (out_dir / "media").mkdir()
     feed_products: list[feed.Product] = []
     answers = []
     for index, entry in enumerate(entries):

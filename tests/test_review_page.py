@@ -1,0 +1,332 @@
+import base64
+import json
+import re
+from functools import partial
+
+import pytest
+from n8n_code import run_node
+
+review = partial(run_node, "review-page")
+describe = partial(run_node, "describe-findings")
+
+JPEG = {"image": {"mimeType": "image/jpeg", "data": base64.b64encode(b"\xff\xd8jpeg").decode()}}
+CONTENT = {
+    "name": "Sun hat",
+    "description": "Wide brim <b>hat</b>",
+    "brand": "Brand",
+    "category": "Apparel > Hats",
+    "image_url": "http://feed-mock:8080/media/X-1.jpg",
+}
+
+
+def finding(product_id: str, type_: str, state: str, source: str = "model", **fields) -> dict:
+    return {
+        "id": fields.pop("id", abs(hash((product_id, type_))) % 1000),
+        "partner_id": fields.pop("partner_id", "P1"),
+        "product_id": product_id,
+        "type": type_,
+        "state": state,
+        "source": source,
+        "details": fields.pop("details", ""),
+        "confidence": fields.pop("confidence", ""),
+        **fields,
+    }
+
+
+def described(type_: str, details, source: str = "model") -> dict:
+    text = details if source == "rule" else json.dumps(details)
+    item = {"json": finding("X", type_, "confirmed", source, details=text)}
+    return describe("Describe", {}, [item])[0]["json"]
+
+
+@pytest.mark.parametrize(
+    ("type_", "details", "source", "wrong", "todo"),
+    [
+        ("field_missing:description", "", "rule", "description is missing", "Add the description"),
+        ("field_missing:image", "", "rule", "product image is missing", "Add the product image"),
+        ("category_unknown", "A > Jeans", "rule", '"A > Jeans" is not in', "from the shop's tree"),
+        ("ean_invalid", "A1,A2", "rule", "articles A1,A2", "13 digits"),
+        ("price_invalid", "A1", "rule", "articles A1", "above 0"),
+        ("image_unavailable", "text/html", "rule", "(text/html)", "JPEG or PNG"),
+        (
+            "category_suspicious",
+            {"reason": "Shorts are not snow suits.", "suggested_category": "Apparel > Shorts"},
+            "model",
+            "Shorts are not snow suits.",
+            "Move the product to Apparel > Shorts.",
+        ),
+        (
+            "category_suspicious",
+            {"reason": "Wrong.", "suggestion_status": "failed"},
+            "model",
+            "Wrong.",
+            "Choose a category",
+        ),
+        ("insufficient_data", {"reason": "Too short."}, "model", "Too short.", "more detail"),
+        (
+            "image_mismatch",
+            {"mismatch_type": "different_color", "reason": "Red, not blue."},
+            "model",
+            "different colour: Red, not blue.",
+            "colour described",
+        ),
+        (
+            "image_mismatch",
+            {"mismatch_type": "different_product", "reason": "Bottles."},
+            "model",
+            "different product: Bottles.",
+            "Replace the image",
+        ),
+        ("model_unavailable", [{"task": "image_check"}], "model", "could not be run", "by hand"),
+    ],
+)
+def test_every_finding_type_is_described(type_, details, source, wrong, todo):
+    item = described(type_, details, source)
+    assert wrong in item["what_is_wrong"]
+    assert todo in item["what_to_do"]
+
+
+def test_items_without_a_finding_pass_through():
+    assert describe("Describe", {}, [{"json": {}}]) == [{"json": {}}]
+
+
+def webhook(partner: str | None = None) -> list:
+    return [{"json": {"query": {"partner": partner} if partner else {}}}]
+
+
+def test_open_findings_keep_states_to_show_and_the_partner():
+    rows = [
+        finding("A", "image_mismatch", "needs_review"),
+        finding("B", "field_missing:description", "confirmed", "rule"),
+        finding("C", "category_suspicious", "dismissed"),
+        finding("D", "ean_invalid", "confirmed", "rule", partner_id="P2"),
+    ]
+    nodes = {"Review page": webhook("P1"), "Read findings": [{"json": r} for r in rows]}
+    assert [f["json"]["product_id"] for f in review("Open findings", nodes, [])] == ["A", "B"]
+
+
+def product(product_id: str, status: str = "held", partner_id: str = "P1") -> dict:
+    content = {**CONTENT, "name": product_id}
+    return {
+        "json": {
+            "partner_id": partner_id,
+            "product_id": product_id,
+            "status": status,
+            "content": json.dumps(content),
+        }
+    }
+
+
+def test_cards_group_findings_and_put_the_longest_waiting_first():
+    items = [
+        finding("A", "field_missing:description", "confirmed", "rule", created_at="2026-01-01"),
+        finding("B", "image_mismatch", "needs_review", created_at="2026-01-03"),
+        finding("B", "category_suspicious", "needs_review", created_at="2026-01-03"),
+        finding("C", "image_mismatch", "needs_review", created_at="2026-01-02"),
+    ]
+    nodes = {"Read products": [product("A"), product("B"), product("C")]}
+    cards = review("Cards", nodes, [{"json": f} for f in items])
+    assert [c["json"]["product_id"] for c in cards] == ["C", "B", "A"]
+    assert len(cards[1]["json"]["findings"]) == 2
+    assert cards[0]["json"]["image_url"] == CONTENT["image_url"]
+    assert cards[0]["json"]["content"]["name"] == "C"
+
+
+def test_cards_keep_products_of_two_partners_apart():
+    items = [
+        finding("A", "image_mismatch", "needs_review"),
+        finding("A", "image_mismatch", "needs_review", partner_id="P2"),
+    ]
+    nodes = {"Read products": [product("A"), product("A", partner_id="P2")]}
+    cards = review("Cards", nodes, [{"json": f} for f in items])
+    assert [(c["json"]["partner_id"], len(c["json"]["findings"])) for c in cards] == [
+        ("P1", 1),
+        ("P2", 1),
+    ]
+
+
+def test_cards_leave_out_products_no_longer_held():
+    items = [
+        finding("A", "image_mismatch", "confirmed"),
+        finding("B", "image_mismatch", "confirmed"),
+    ]
+    nodes = {"Read products": [product("A", "accepted"), product("B")]}
+    cards = review("Cards", nodes, [{"json": f} for f in items])
+    assert [c["json"]["product_id"] for c in cards] == ["B"]
+
+
+def test_cards_skip_the_empty_item():
+    assert review("Cards", {"Read products": []}, [{"json": {}}]) == []
+
+
+TREE = ["Apparel > Shorts", "Apparel > Shorts > Cargo Shorts", "Apparel > Outerwear > Snow Pants"]
+
+
+def page(cards: list, images: list | None = None, partner: str | None = None, rows=None) -> str:
+    findings = (
+        rows if rows is not None else [f for c in cards for f in c["json"].get("findings", [])]
+    )
+    nodes = {
+        "Review page": webhook(partner),
+        "Read findings": [{"json": f} for f in findings],
+        "Read categories": [{"json": {"path": p}} for p in TREE],
+        "Cards": cards,
+    }
+    return review("Build page", nodes, images or [{} for _ in cards])[0]["json"]["html"]
+
+
+def card(
+    product_id: str, *findings, partner_id: str = "P1", category: str = "Apparel > Hats"
+) -> dict:
+    content = {**CONTENT, "name": product_id, "category": category}
+    return {
+        "json": {
+            "partner_id": partner_id,
+            "product_id": product_id,
+            "content": content,
+            "findings": list(findings),
+        }
+    }
+
+
+def with_text(f: dict) -> dict:
+    return {**f, "what_is_wrong": "Wrong <script>alert(1)</script>", "what_to_do": "Fix it."}
+
+
+def suspicion(product_id: str = "A", **fields) -> dict:
+    return with_text(finding(product_id, "image_mismatch", "needs_review", **fields))
+
+
+def test_page_escapes_partner_text():
+    html = page([card("A", suspicion())])
+    assert "<script>" not in html
+    assert "&lt;script&gt;" in html
+    assert "<b>hat</b>" not in html
+
+
+def test_each_suspicion_has_one_form_with_both_decisions():
+    to_send = with_text(finding("A", "field_missing:description", "confirmed", "rule"))
+    html = page([card("A", suspicion(id=7), to_send)])
+    assert html.count('<form class="decision"') == 1
+    assert 'name="finding" value="7"' in html
+    assert (
+        '<button class="hold" name="decision" value="hold">Hold and tell partner</button>' in html
+    )
+    assert '<button class="pass" name="decision" value="publish">Publish as it is</button>' in html
+    assert "reject" not in html.lower()
+
+
+def test_decision_says_what_happens_to_the_product():
+    alone = page([card("A", suspicion())])
+    assert "Stays out of the shop until the partner fixes it." in alone
+    assert "Nothing is sent to the partner." in alone
+    second = with_text(finding("A", "field_missing:description", "confirmed", "rule"))
+    assert "Still held by 1 other finding." in page([card("A", suspicion(), second)])
+    assert "<b>Partner will be asked to</b> fix it." in alone
+
+
+def category_finding(suggested: str | None = "Apparel > Shorts") -> dict:
+    details = {"reason": "Shorts are not snow pants."}
+    if suggested:
+        details["suggested_category"] = suggested
+    f = finding("A", "category_suspicious", "needs_review", id=9, details=json.dumps(details))
+    return {**f, "what_is_wrong": "The category does not fit.", "what_to_do": "Move it."}
+
+
+def test_category_suspicion_compares_paths_and_can_be_changed():
+    html = page([card("A", category_finding(), category="Apparel > Outerwear > Snow Pants")])
+    assert 'Apparel<i>›</i><span class="cut">Outerwear › Snow Pants</span>' in html
+    assert 'Apparel<i>›</i><span class="add">Shorts</span>' in html
+    assert '<input id="category-9" form="decide-9" name="category"' in html
+    assert 'value="Apparel &gt; Shorts"' in html
+    assert '<datalist id="tree"><option value="Apparel &gt; Shorts">' in html
+    assert "move the product to the category above." in html
+    assert "Shorts are not snow pants." in html
+
+
+def test_category_suspicion_without_a_suggestion_has_an_empty_field():
+    html = page([card("A", category_finding(suggested=None))])
+    assert '<dl class="paths">' not in html
+    assert 'name="category" class="path" list="tree" value=""' in html
+
+
+def test_failed_check_is_not_sent_to_the_partner():
+    failed = with_text(finding("A", "model_unavailable", "needs_review"))
+    html = page([card("A", failed)])
+    assert ">Keep held</button>" in html
+    assert "Stays out of the shop. Nothing is sent to the partner." in html
+    assert "Partner will be asked to" not in html
+
+
+def test_image_is_inlined_or_marked_unavailable():
+    cards = [card("A", suspicion()), card("B", suspicion("B"))]
+    html = page(cards, [{"json": {}, "binary": JPEG}, {"json": {"error": "timeout"}}])
+    assert html.count('src="data:image/jpeg;base64,') == 1
+    assert "image unavailable" in html
+
+
+FIGURE = r'<div class="figure[^"]*"><b>([^<]+)</b><span>([^<]+)</span>'
+
+
+def test_figures_show_the_queue():
+    sent = with_text(finding("B", "ean_invalid", "confirmed", "rule", partner_id="P2"))
+    html = page([card("A", suspicion()), card("B", sent, partner_id="P2")])
+    assert re.findall(FIGURE, html) == [
+        ("1", "suspicion to decide"),
+        ("–", "oldest one waiting"),
+        ("1", "finding to send, to 1 partner"),
+    ]
+
+
+def test_oldest_waiting_finding_gives_the_age():
+    html = page([card("A", suspicion(created_at="2020-01-01T00:00:00Z"))])
+    assert re.search(r"<b>\d+ d</b><span>oldest one waiting</span>", html)
+
+
+def test_findings_to_send_are_listed_by_partner():
+    by_rule = with_text(finding("A", "ean_invalid", "confirmed", "rule"))
+    by_reviewer = with_text(
+        finding("B", "image_mismatch", "confirmed", decided_by="reviewer", partner_id="P2")
+    )
+    html = page([card("A", by_rule), card("B", by_reviewer, partner_id="P2")])
+    assert re.findall(
+        r'<div class="partner"><header><div><h3>([^<]+)</h3><p>([^<]+)</p>', html
+    ) == [
+        ("P1", "1 finding"),
+        ("P2", "1 finding"),
+    ]
+    assert '<span class="src">rule</span>' in html
+    assert '<span class="src">held by reviewer</span>' in html
+    assert "Nothing to decide." in html
+
+
+def test_partner_search_lists_partners_with_open_work():
+    rows = [
+        finding("A", "image_mismatch", "needs_review"),
+        finding("B", "ean_invalid", "confirmed", "rule", partner_id="P2"),
+        finding("C", "ean_invalid", "dismissed", "rule", partner_id="P3"),
+    ]
+    html = page([card("A", suspicion())], partner="P1", rows=rows)
+    assert '<option value="P1">1 to decide · 0 to send</option>' in html
+    assert '<option value="P2">0 to decide · 1 to send</option>' in html
+    assert 'value="P3"' not in html
+    assert 'name="partner" class="path" list="partners" value="P1"' in html
+    assert 'name="back" value="/webhook/review?partner=P1"' in html
+
+
+def test_empty_page_says_nothing_to_decide_or_send():
+    html = page([{"json": {}}])
+    assert "Nothing to decide." in html
+    assert "Nothing waits to be sent." in html
+
+
+def test_description_is_folded_and_escaped():
+    html = page([card("A", suspicion())])
+    assert "<details><summary>Product description</summary>" in html
+    assert "Wide brim &lt;b&gt;hat&lt;/b&gt;" in html
+
+
+def test_confidence_always_has_two_decimals():
+    html = page([card("A", suspicion(confidence="1"), suspicion(id=2, confidence="0.9"))])
+    assert "Model, confidence 1.00" in html
+    assert "Model, confidence 0.90" in html

@@ -12,6 +12,8 @@ publish() {
 }
 
 : "${XAI_API_KEY:?set XAI_API_KEY in .env}"
+: "${REVIEW_USER:?set REVIEW_USER in .env}"
+: "${REVIEW_PASSWORD:?set REVIEW_PASSWORD in .env}"
 
 # Workflows refer to credentials by fixed ids, which only this import can set.
 credentials=$(mktemp -t n8n-credentials.XXXXXX)
@@ -19,7 +21,7 @@ trap 'rm -f "$credentials"; docker compose exec -T n8n rm -f /tmp/credentials.js
 uv run --quiet python -m product_feed_gate.n8n_credentials "$credentials"
 docker compose cp "$credentials" n8n:/tmp/credentials.json >/dev/null
 docker compose exec -T n8n n8n import:credentials --input=/tmp/credentials.json >/dev/null
-echo "credentials imported: xai, n8n-api"
+echo "credentials imported: xai, n8n-api, review-page"
 
 for file in workflows/*.json; do
     docker compose cp "$file" n8n:/tmp/workflow.json >/dev/null

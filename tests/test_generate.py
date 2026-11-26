@@ -109,3 +109,14 @@ def test_correction_equal_to_the_entry_changes_nothing():
 def test_correction_of_an_unknown_row_is_rejected():
     with pytest.raises(ValueError):
         sets.corrected(ENTRIES, [sets.Entry(9, "en", "", "")])
+
+
+def test_output_directory_is_emptied_but_kept(tmp_path, products):
+    out = tmp_path / "out"
+    generate.generate(ENTRIES, products, out)
+    (out / "stale.txt").write_text("old")
+    inode = out.stat().st_ino
+    generate.generate(ENTRIES[:1], products, out)
+    assert out.stat().st_ino == inode
+    assert not (out / "stale.txt").exists()
+    assert sorted(p.name for p in (out / "media").iterdir()) == ["P-1-1.jpg"]

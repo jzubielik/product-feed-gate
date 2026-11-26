@@ -1,0 +1,463 @@
+{
+  "id": "closefindings001",
+  "name": "close-findings",
+  "nodes": [
+    {
+      "id": "f3000000-0000-4000-8000-000000000001",
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000002",
+      "name": "Read findings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        100
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "findings"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000003",
+      "name": "Read products",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        100
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "products"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000004",
+      "name": "Close earlier versions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const OPEN = ['needs_review', 'confirmed', 'sent_to_partner'];\nconst now = new Date().toISOString();\n\n// Current content version of every product, by partner and product.\nconst current = new Map();\nfor (const { json: p } of $('Read products').all()) {\n  if (p.product_id === undefined) continue;\n  if (!current.has(p.partner_id)) current.set(p.partner_id, new Map());\n  current.get(p.partner_id).set(p.product_id, p.content_hash);\n}\nconst currentHash = (f) => current.get(f.partner_id)?.get(f.product_id);\n\nconst findings = $('Read findings')\n  .all()\n  .map((item) => item.json)\n  .filter((f) => f.id !== undefined);\n\n// An open finding of an earlier version is superseded when the current version has a finding\n// of the same type, and resolved when it has none.\nreturn findings\n  .filter((f) => OPEN.includes(f.state) && currentHash(f) && f.content_hash !== currentHash(f))\n  .map((f) => {\n    const successor = findings.find(\n      (n) =>\n        n.partner_id === f.partner_id &&\n        n.product_id === f.product_id &&\n        n.type === f.type &&\n        n.content_hash === currentHash(f),\n    );\n    return {\n      json: {\n        ...f,\n        state: successor ? 'superseded' : 'resolved',\n        superseded_by: successor ? String(successor.id) : '',\n        updated_at: now,\n      },\n    };\n  });"
+      }
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000005",
+      "name": "Save closed",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "findings"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "partner_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.partner_id }}"
+            },
+            {
+              "keyName": "product_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.product_id }}"
+            },
+            {
+              "keyName": "type",
+              "condition": "eq",
+              "keyValue": "={{ $json.type }}"
+            },
+            {
+              "keyName": "content_hash",
+              "condition": "eq",
+              "keyValue": "={{ $json.content_hash }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "partner_id": "={{ $json.partner_id }}",
+            "product_id": "={{ $json.product_id }}",
+            "type": "={{ $json.type }}",
+            "source": "={{ $json.source }}",
+            "details": "={{ $json.details }}",
+            "confidence": "={{ $json.confidence }}",
+            "state": "={{ $json.state }}",
+            "decided_by": "={{ $json.decided_by }}",
+            "decided_at": "={{ $json.decided_at }}",
+            "content_hash": "={{ $json.content_hash }}",
+            "created_at": "={{ $json.created_at }}",
+            "updated_at": "={{ $json.updated_at }}",
+            "superseded_by": "={{ $json.superseded_by }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "partner_id",
+              "displayName": "partner_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "product_id",
+              "displayName": "product_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "type",
+              "displayName": "type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confidence",
+              "displayName": "confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "state",
+              "displayName": "state",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_by",
+              "displayName": "decided_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_at",
+              "displayName": "decided_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content_hash",
+              "displayName": "content_hash",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "superseded_by",
+              "displayName": "superseded_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000006",
+      "name": "Events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "jsCode": "const run_id = $('When called by another workflow').first().json.run_id ?? '';\nreturn $('Close earlier versions')\n  .all()\n  .map(({ json: f }) => ({\n    json: {\n      at: f.updated_at,\n      run_id,\n      entity: 'finding',\n      partner_id: f.partner_id,\n      product_id: f.product_id,\n      content_hash: f.content_hash,\n      finding: f.type,\n      event: f.state,\n      actor: 'intake',\n    },\n  }));"
+      }
+    },
+    {
+      "id": "f3000000-0000-4000-8000-000000000007",
+      "name": "Save events",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "events"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "at": "={{ $json.at }}",
+            "run_id": "={{ $json.run_id }}",
+            "entity": "={{ $json.entity }}",
+            "partner_id": "={{ $json.partner_id }}",
+            "product_id": "={{ $json.product_id }}",
+            "content_hash": "={{ $json.content_hash }}",
+            "finding": "={{ $json.finding }}",
+            "event": "={{ $json.event }}",
+            "actor": "={{ $json.actor }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "at",
+              "displayName": "at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "entity",
+              "displayName": "entity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "partner_id",
+              "displayName": "partner_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "product_id",
+              "displayName": "product_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content_hash",
+              "displayName": "content_hash",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "finding",
+              "displayName": "finding",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Read findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read findings": {
+      "main": [
+        [
+          {
+            "node": "Read products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read products": {
+      "main": [
+        [
+          {
+            "node": "Close earlier versions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close earlier versions": {
+      "main": [
+        [
+          {
+            "node": "Save closed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save closed": {
+      "main": [
+        [
+          {
+            "node": "Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Events": {
+      "main": [
+        [
+          {
+            "node": "Save events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

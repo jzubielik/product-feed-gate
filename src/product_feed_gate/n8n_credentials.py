@@ -26,8 +26,14 @@ def usage_api_key(n8n: n8n_setup.N8n) -> str:
     return created["rawApiKey"]
 
 
-def credentials(xai_key: str, n8n_key: str) -> list[dict]:
+def credentials(xai_key: str, n8n_key: str, reviewer: str, password: str) -> list[dict]:
     return [
+        {
+            "id": "reviewbasic001",
+            "name": "review-page",
+            "type": "httpBasicAuth",
+            "data": {"user": reviewer, "password": password},
+        },
         {
             "id": "xaigrok001",
             "name": "xai",
@@ -48,7 +54,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("out", type=Path, help="file to write, readable by the owner only")
     args = parser.parse_args(argv)
     n8n, _ = n8n_setup.connect()
-    document = json.dumps(credentials(os.environ["XAI_API_KEY"], usage_api_key(n8n)))
+    env = os.environ
+    document = json.dumps(
+        credentials(
+            env["XAI_API_KEY"], usage_api_key(n8n), env["REVIEW_USER"], env["REVIEW_PASSWORD"]
+        )
+    )
     args.out.touch(mode=0o600)
     args.out.write_text(document)
 
