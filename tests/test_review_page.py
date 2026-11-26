@@ -160,6 +160,7 @@ def test_cards_skip_the_empty_item():
 
 
 TREE = ["Apparel > Shorts", "Apparel > Shorts > Cargo Shorts", "Apparel > Outerwear > Snow Pants"]
+PARTNERS = [{"partner_id": "P1", "email": "p1@example.com"}, {"partner_id": "P2", "email": ""}]
 
 
 def page(cards: list, images: list | None = None, partner: str | None = None, rows=None) -> str:
@@ -170,6 +171,7 @@ def page(cards: list, images: list | None = None, partner: str | None = None, ro
         "Review page": webhook(partner),
         "Read findings": [{"json": f} for f in findings],
         "Read categories": [{"json": {"path": p}} for p in TREE],
+        "Read partners": [{"json": p} for p in PARTNERS],
         "Cards": cards,
     }
     return review("Build page", nodes, images or [{} for _ in cards])[0]["json"]["html"]
@@ -250,11 +252,12 @@ def test_category_suspicion_without_a_suggestion_has_an_empty_field():
     assert 'name="category" class="path" list="tree" value=""' in html
 
 
-def test_failed_check_is_not_sent_to_the_partner():
+def test_failed_check_can_only_be_published_or_left():
     failed = with_text(finding("A", "model_unavailable", "needs_review"))
     html = page([card("A", failed)])
-    assert ">Keep held</button>" in html
-    assert "Stays out of the shop. Nothing is sent to the partner." in html
+    assert 'value="hold"' not in html
+    assert 'value="publish">Publish as it is</button>' in html
+    assert "Left here, it stays out of the shop." in html
     assert "Partner will be asked to" not in html
 
 
@@ -283,21 +286,48 @@ def test_oldest_waiting_finding_gives_the_age():
     assert re.search(r"<b>\d+ d</b><span>oldest one waiting</span>", html)
 
 
-def test_findings_to_send_are_listed_by_partner():
-    by_rule = with_text(finding("A", "ean_invalid", "confirmed", "rule"))
-    by_reviewer = with_text(
-        finding("B", "image_mismatch", "confirmed", decided_by="reviewer", partner_id="P2")
+def to_send_page() -> str:
+    by_rule = with_text(finding("A", "ean_invalid", "confirmed", "rule", id=11))
+    held = with_text(
+        finding("B", "image_mismatch", "confirmed", id=12, decided_by="anna", partner_id="P2")
     )
-    html = page([card("A", by_rule), card("B", by_reviewer, partner_id="P2")])
+    failed = with_text(finding("C", "model_unavailable", "confirmed", id=13, decided_by="anna"))
+    return page([card("A", by_rule), card("B", held, partner_id="P2"), card("C", failed)])
+
+
+def test_findings_to_send_are_listed_by_partner_with_the_address():
+    html = to_send_page()
     assert re.findall(
         r'<div class="partner"><header><div><h3>([^<]+)</h3><p>([^<]+)</p>', html
     ) == [
-        ("P1", "1 finding"),
-        ("P2", "1 finding"),
+        ("P1", "1 finding · p1@example.com"),
+        ("P2", "1 finding · no address on file, the list cannot be sent"),
     ]
     assert '<span class="src">rule</span>' in html
-    assert '<span class="src">held by reviewer</span>' in html
+    assert '<span class="src">held by anna</span>' in html
     assert "Nothing to decide." in html
+
+
+def test_a_list_can_be_sent_now_only_to_a_partner_with_an_address():
+    html = to_send_page()
+    assert html.count('name="decision" value="send"') == 1
+    assert '<input type="hidden" name="partner" value="P1">' in html
+
+
+def test_a_finding_to_send_can_be_dropped_and_a_held_suspicion_sent_back():
+    html = to_send_page()
+    assert html.count('name="decision" value="drop"') == 2
+    assert html.count('name="decision" value="review"') == 1
+    back_to_review = '<input type="hidden" name="finding" value="12">' + (
+        '<input type="hidden" name="decision" value="review">'
+    )
+    assert back_to_review in html
+
+
+def test_a_failed_check_is_never_listed_for_the_partner():
+    html = to_send_page()
+    assert 'name="finding" value="13"' not in html
+    assert ("2", "findings to send, to 2 partners") in re.findall(FIGURE, html)
 
 
 def test_partner_search_lists_partners_with_open_work():

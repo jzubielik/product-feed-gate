@@ -35,5 +35,13 @@ services:
       timeout: 3s
       retries: 10
 
+  # Catches every e-mail the workflows send and shows it at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.21@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
+    restart: unless-stopped
+    user: "65534:65534"
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+
 volumes:
   n8n_data:

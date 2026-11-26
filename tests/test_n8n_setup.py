@@ -32,18 +32,31 @@ def test_creates_only_missing_tables():
     assert set(created) == set(n8n_setup.TABLES) - {"products"}
 
 
-def test_categories_are_rebuilt_and_state_is_kept(monkeypatch, tmp_path):
+def test_shop_data_is_rebuilt_and_state_is_kept(monkeypatch, tmp_path):
     n8n = FakeN8n(existing=list(n8n_setup.TABLES))
     monkeypatch.setattr(n8n_setup, "N8n", lambda url: n8n)
     monkeypatch.setattr(n8n_setup, "CATEGORIES", tmp_path / "categories.txt")
+    monkeypatch.setattr(n8n_setup, "PARTNERS", tmp_path / "partners.csv")
     (tmp_path / "categories.txt").write_text("A\nA > B\n")
+    (tmp_path / "partners.csv").write_text(
+        "partner_id,name,email,manager_email\nP1,Partner,p1@example.com,m@example.com\n"
+    )
     monkeypatch.setenv("N8N_OWNER_EMAIL", "owner@example.com")
     monkeypatch.setenv("N8N_OWNER_PASSWORD", "secret")
     n8n_setup.main([])
     deleted = [path for method, path, _ in n8n.calls if method == "DELETE"]
-    assert deleted == ["/rest/projects/p/data-tables/id-categories"]
-    inserts = [body for method, path, body in n8n.calls if path.endswith("/insert")]
-    assert inserts == [{"data": [{"path": "A"}, {"path": "A > B"}], "returnType": "count"}]
+    assert deleted == [
+        "/rest/projects/p/data-tables/id-categories",
+        "/rest/projects/p/data-tables/id-partners",
+    ]
+    inserts = [body["data"] for method, path, body in n8n.calls if path.endswith("/insert")]
+    partner = {
+        "partner_id": "P1",
+        "name": "Partner",
+        "email": "p1@example.com",
+        "manager_email": "m@example.com",
+    }
+    assert inserts == [[{"path": "A"}, {"path": "A > B"}], [partner]]
 
 
 class BusyN8n:

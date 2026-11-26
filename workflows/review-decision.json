@@ -80,7 +80,7 @@
         100
       ],
       "parameters": {
-        "jsCode": "const OPEN = ['needs_review', 'confirmed'];\n// hold: the product stays out of the shop and the partner is told. publish: the suspicion is dropped.\nconst DECISIONS = { hold: 'confirmed', publish: 'dismissed' };\nconst request = $('Review decision').first().json;\nconst body = request.body ?? {};\nconst now = new Date().toISOString();\n\nconst fail = (status, message) => [{ json: { error: true, status, message } }];\n// Only back to the review page, so the form cannot redirect elsewhere.\nconst back = /^\\/webhook\\/review(\\?|$)/.test(body.back ?? '') ? body.back : '/webhook/review';\n\n// The webhook checked the login; its user name is the reviewer.\nconst auth = request.headers?.authorization ?? '';\nconst reviewer = auth.startsWith('Basic ')\n  ? Buffer.from(auth.slice(6), 'base64').toString().split(':')[0]\n  : '';\n\nconst state = DECISIONS[body.decision];\nif (!body.finding || !state) {\n  return fail(400, `send finding and decision (${Object.keys(DECISIONS).join(', ')})`);\n}\nconst findings = $('Read findings')\n  .all()\n  .map((item) => item.json)\n  .filter((f) => f.id !== undefined);\n// The form sends the row id as text.\nconst finding = findings.find((f) => String(f.id) === String(body.finding));\nif (!finding) return fail(404, 'unknown finding');\nif (finding.state !== 'needs_review') return fail(409, `finding is ${finding.state}`);\n\nconst decided = { ...finding, state, decided_by: reviewer, decided_at: now, updated_at: now };\n\n// The reviewer may correct the category the partner is told to move the product to.\nconst category = String(body.category ?? '').trim();\nif (state === 'confirmed' && finding.type === 'category_suspicious' && category) {\n  const tree = $('Read categories')\n    .all()\n    .map((row) => row.json.path);\n  if (!tree.includes(category)) return fail(400, `\"${category}\" is not in the shop's category tree`);\n  const details = JSON.parse(finding.details || '{}');\n  const suggested_by = details.suggested_category === category ? 'model' : 'reviewer';\n  decided.details = JSON.stringify({ ...details, suggested_category: category, suggested_by });\n}\n\nconst sameProduct = (f) => f.partner_id === finding.partner_id && f.product_id === finding.product_id;\nconst othersOpen = findings.some(\n  (f) => sameProduct(f) && f.id !== finding.id && OPEN.includes(f.state),\n);\nconst status = state === 'dismissed' && !othersOpen ? 'accepted' : 'held';\n\n// What this decision changed, for the log of events.\nconst event = (entity, name) => ({\n  at: now,\n  run_id: '',\n  entity,\n  partner_id: finding.partner_id,\n  product_id: finding.product_id,\n  content_hash: finding.content_hash ?? '',\n  finding: entity === 'finding' ? finding.type : '',\n  event: name,\n  actor: reviewer,\n});\nconst events = [event('finding', state)];\nif (status === 'accepted') events.push(event('product', status));\n\nreturn [\n  {\n    json: {\n      error: false,\n      updates: [decided],\n      events,\n      product: {\n        partner_id: finding.partner_id,\n        product_id: finding.product_id,\n        status,\n        decided_by: reviewer,\n      },\n      back,\n    },\n  },\n];"
+        "jsCode": "const OPEN = ['needs_review', 'confirmed'];\n// What each button of the review page does to its finding: the state it needs and the state it gives.\nconst DECISIONS = {\n  // The product stays out of the shop and the partner is told.\n  hold: { from: 'needs_review', to: 'confirmed' },\n  // The suspicion is dropped.\n  publish: { from: 'needs_review', to: 'dismissed' },\n  // A finding that waits to be sent is dropped instead.\n  drop: { from: 'confirmed', to: 'dismissed' },\n  // A suspicion the reviewer held goes back to the queue.\n  review: { from: 'confirmed', to: 'needs_review' },\n};\nconst request = $('Review decision').first().json;\nconst body = request.body ?? {};\nconst now = new Date().toISOString();\n\nconst fail = (status, message) => [{ json: { error: true, status, message } }];\n// Only back to the review page, so the form cannot redirect elsewhere.\nconst back = /^\\/webhook\\/review(\\?|$)/.test(body.back ?? '') ? body.back : '/webhook/review';\n\n// The webhook checked the login; its user name is the reviewer.\nconst auth = request.headers?.authorization ?? '';\nconst reviewer = auth.startsWith('Basic ')\n  ? Buffer.from(auth.slice(6), 'base64').toString().split(':')[0]\n  : '';\n\n// Sending a partner's list now is not a decision on a finding.\nif (body.decision === 'send') {\n  if (!body.partner) return fail(400, 'send the partner whose list should go out');\n  return [{ json: { error: false, send: true, partner: body.partner, back } }];\n}\n\nconst decision = DECISIONS[body.decision];\nif (!body.finding || !decision) {\n  return fail(400, `send finding and decision (${Object.keys(DECISIONS).join(', ')}, send)`);\n}\nconst findings = $('Read findings')\n  .all()\n  .map((item) => item.json)\n  .filter((f) => f.id !== undefined);\n// The form sends the row id as text.\nconst finding = findings.find((f) => String(f.id) === String(body.finding));\nif (!finding) return fail(404, 'unknown finding');\nif (finding.state !== decision.from) return fail(409, `finding is ${finding.state}`);\n// Only a suspicion a reviewer held can go back; a rule finding has nothing to decide.\nif (body.decision === 'review' && (finding.source !== 'model' || !finding.decided_by)) {\n  return fail(409, 'only a suspicion held by a reviewer can go back to review');\n}\n\nconst state = decision.to;\nconst decided = {\n  ...finding,\n  state,\n  decided_by: state === 'needs_review' ? '' : reviewer,\n  decided_at: state === 'needs_review' ? '' : now,\n  updated_at: now,\n};\n\n// The reviewer may correct the category the partner is told to move the product to.\nconst category = String(body.category ?? '').trim();\nif (body.decision === 'hold' && finding.type === 'category_suspicious' && category) {\n  const tree = $('Read categories')\n    .all()\n    .map((row) => row.json.path);\n  if (!tree.includes(category)) return fail(400, `\"${category}\" is not in the shop's category tree`);\n  const details = JSON.parse(finding.details || '{}');\n  const suggested_by = details.suggested_category === category ? 'model' : 'reviewer';\n  decided.details = JSON.stringify({ ...details, suggested_category: category, suggested_by });\n}\n\nconst sameProduct = (f) => f.partner_id === finding.partner_id && f.product_id === finding.product_id;\nconst othersOpen = findings.some(\n  (f) => sameProduct(f) && f.id !== finding.id && OPEN.includes(f.state),\n);\nconst status = state === 'dismissed' && !othersOpen ? 'accepted' : 'held';\nconst product = $('Read products')\n  .all()\n  .map((row) => row.json)\n  .find(sameProduct);\n// A product published by decision counts as checked in this version, also after a failed check.\nconst content_hash = status === 'accepted' ? finding.content_hash : (product?.content_hash ?? '');\n\n// What this decision changed, for the log of events.\nconst event = (entity, name) => ({\n  at: now,\n  run_id: '',\n  entity,\n  partner_id: finding.partner_id,\n  product_id: finding.product_id,\n  content_hash: finding.content_hash ?? '',\n  finding: entity === 'finding' ? finding.type : '',\n  event: name,\n  actor: reviewer,\n});\nconst events = [event('finding', state === 'needs_review' ? 'returned_to_review' : state)];\nif (status === 'accepted') events.push(event('product', status));\n\nreturn [\n  {\n    json: {\n      error: false,\n      send: false,\n      updates: [decided],\n      events,\n      product: {\n        partner_id: finding.partner_id,\n        product_id: finding.product_id,\n        status,\n        content_hash,\n        decided_by: reviewer,\n      },\n      back,\n    },\n  },\n];"
       }
     },
     {
@@ -343,7 +343,8 @@
             "partner_id": "={{ $('Decide').first().json.product.partner_id }}",
             "product_id": "={{ $('Decide').first().json.product.product_id }}",
             "status": "={{ $('Decide').first().json.product.status }}",
-            "decided_by": "={{ $('Decide').first().json.product.decided_by }}"
+            "decided_by": "={{ $('Decide').first().json.product.decided_by }}",
+            "content_hash": "={{ $('Decide').first().json.product.content_hash }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -377,6 +378,15 @@
             {
               "id": "decided_by",
               "displayName": "decided_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content_hash",
+              "displayName": "content_hash",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -592,6 +602,85 @@
         },
         "returnAll": true
       }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000013",
+      "name": "Send now",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "r1",
+              "leftValue": "={{ $json.send }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000014",
+      "name": "Send list",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        -220
+      ],
+      "alwaysOutputData": true,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "partnerlists001"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "f1000000-0000-4000-8000-000000000015",
+      "name": "Respond sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        -220
+      ],
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 303,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Location",
+                "value": "={{ $('Decide').first().json.back }}"
+              }
+            ]
+          }
+        }
+      }
     }
   ],
   "connections": {
@@ -650,12 +739,7 @@
         ],
         [
           {
-            "node": "Split updates",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Split events",
+            "node": "Send now",
             "type": "main",
             "index": 0
           }
@@ -711,6 +795,40 @@
         [
           {
             "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send now": {
+      "main": [
+        [
+          {
+            "node": "Send list",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Split updates",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send list": {
+      "main": [
+        [
+          {
+            "node": "Respond sent",
             "type": "main",
             "index": 0
           }

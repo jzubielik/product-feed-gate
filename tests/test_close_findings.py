@@ -18,8 +18,9 @@ def finding(row_id: int, product_id: str, type_: str, state: str, version: str) 
     }
 
 
-def product(product_id: str, version: str, partner: str = "P1") -> dict:
-    return {"json": {"partner_id": partner, "product_id": product_id, "content_hash": version}}
+def product(product_id: str, version: str, partner: str = "P1", checked_at: str = "") -> dict:
+    row = {"partner_id": partner, "product_id": product_id, "content_hash": version}
+    return {"json": {**row, "checked_at": checked_at}}
 
 
 def close(findings: list, products: list) -> dict:
@@ -97,3 +98,21 @@ def test_closed_findings_are_logged_with_the_run():
     assert {(e["run_id"], e["actor"], e["entity"], e["at"]) for e in events} == {
         ("r7", "intake", "finding", "t1")
     }
+
+
+def failed_check(created_at: str) -> dict:
+    return {**finding(1, "A", "model_unavailable", "needs_review", "v1"), "created_at": created_at}
+
+
+def test_failed_check_is_resolved_once_the_check_ran():
+    closed = close([failed_check("t1")], [product("A", "v1", checked_at="t2")])
+    assert (closed[1]["state"], closed[1]["superseded_by"]) == ("resolved", "")
+
+
+def test_failed_check_stays_open_until_the_product_is_checked():
+    assert close([failed_check("t1")], [product("A", "", checked_at="t1")]) == {}
+    assert close([failed_check("t1")], [product("A", "v1", checked_at="t1")]) == {}
+
+
+def test_product_without_a_version_closes_nothing():
+    assert close([finding(1, "A", "image_mismatch", "confirmed", "v1")], [product("A", "")]) == {}

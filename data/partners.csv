@@ -1,0 +1,3 @@
+partner_id,name,email,manager_email
+demo-partner-a,Demo Partner A,catalogue@partner-a.example,manager@shop.example
+demo-partner-b,Demo Partner B,catalogue@partner-b.example,manager@shop.example

@@ -27,12 +27,26 @@ def usage_api_key(n8n: n8n_setup.N8n) -> str:
 
 
 def credentials(xai_key: str, n8n_key: str, reviewer: str, password: str) -> list[dict]:
+    env = os.environ
     return [
         {
             "id": "reviewbasic001",
             "name": "review-page",
             "type": "httpBasicAuth",
             "data": {"user": reviewer, "password": password},
+        },
+        {
+            "id": "smtp001",
+            "name": "mail",
+            "type": "smtp",
+            "data": {
+                "host": env.get("SMTP_HOST", "mailpit"),
+                "port": int(env.get("SMTP_PORT", "1025")),
+                "user": env.get("SMTP_USER", ""),
+                "password": env.get("SMTP_PASSWORD", ""),
+                "secure": False,
+                "disableStartTls": env.get("SMTP_HOST", "mailpit") == "mailpit",
+            },
         },
         {
             "id": "xaigrok001",

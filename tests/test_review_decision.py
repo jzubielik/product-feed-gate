@@ -12,7 +12,7 @@ TREE = ["Apparel > Shorts", "Apparel > Shorts > Cargo Shorts"]
 MODEL = {"reason": "Shorts are not snow pants.", "suggested_category": "Apparel > Shorts"}
 
 
-def finding(row_id: int, product_id: str, type_: str, state: str, details: dict | None = None):
+def finding(row_id, product_id, type_, state, details=None, source="model", decided_by=""):
     return {
         "id": row_id,
         "partner_id": "P1",
@@ -21,8 +21,9 @@ def finding(row_id: int, product_id: str, type_: str, state: str, details: dict 
         "state": state,
         "details": json.dumps(details) if details else "",
         "content_hash": "h",
-        "decided_by": "",
-        "decided_at": "",
+        "source": source,
+        "decided_by": decided_by,
+        "decided_at": "t0" if decided_by else "",
     }
 
 
@@ -30,9 +31,20 @@ FINDINGS = [
     finding(1, "A", "image_mismatch", "needs_review"),
     finding(2, "B", "category_suspicious", "needs_review", MODEL),
     finding(3, "B", "image_mismatch", "needs_review"),
-    finding(4, "C", "field_missing:description", "confirmed"),
+    finding(4, "C", "field_missing:description", "confirmed", source="rule"),
     finding(5, "C", "image_mismatch", "needs_review"),
     finding(6, "D", "image_mismatch", "dismissed"),
+    finding(7, "E", "ean_invalid", "confirmed", source="rule"),
+    finding(8, "F", "image_mismatch", "confirmed", decided_by="anna"),
+    finding(9, "G", "model_unavailable", "needs_review"),
+    finding(10, "G", "ean_invalid", "confirmed", source="rule"),
+]
+
+
+# G was saved without a version: its check failed.
+PRODUCTS = [
+    {"partner_id": "P1", "product_id": p, "content_hash": "" if p == "G" else "h"}
+    for p in "ABCDEFG"
 ]
 
 
@@ -42,6 +54,7 @@ def decide(body: dict, headers=None) -> dict:
         "Review decision": [{"json": request}],
         "Read findings": [{"json": f} for f in FINDINGS],
         "Read categories": [{"json": {"path": p}} for p in TREE],
+        "Read products": [{"json": p} for p in PRODUCTS],
     }
     return run_node("Decide", nodes, [])[0]["json"]
 
@@ -59,6 +72,7 @@ def test_publishing_the_only_suspicion_accepts_the_product():
         "partner_id": "P1",
         "product_id": "A",
         "status": "accepted",
+        "content_hash": "h",
         "decided_by": "anna",
     }
     assert logged(result) == [
@@ -117,6 +131,10 @@ def test_category_is_ignored_when_publishing_or_for_other_findings():
         ({"decision": "hold"}, 400),
         ({"finding": "1", "decision": "reject_product"}, 400),
         ({"finding": "1", "decision": "confirm"}, 400),
+        ({"decision": "send"}, 400),
+        ({"finding": "1", "decision": "drop"}, 409),
+        ({"finding": "1", "decision": "review"}, 409),
+        ({"finding": "7", "decision": "review"}, 409),
         ({"finding": "99", "decision": "hold"}, 404),
         ({"finding": "6", "decision": "publish"}, 409),
         ({"finding": "4", "decision": "hold"}, 409),
@@ -147,3 +165,46 @@ def test_redirect_goes_back_to_the_review_page_only(back, expected):
     if back is not None:
         body["back"] = back
     assert decide(body)["back"] == expected
+
+
+def test_dropping_the_only_finding_to_send_publishes_the_product():
+    result = decide({"finding": "7", "decision": "drop"})
+    assert result["updates"][0]["state"] == "dismissed"
+    assert result["updates"][0]["decided_by"] == "anna"
+    assert result["product"]["status"] == "accepted"
+    assert logged(result) == [
+        ("finding", "dismissed", "ean_invalid", "anna"),
+        ("product", "accepted", "", "anna"),
+    ]
+
+
+def test_dropping_one_of_two_findings_keeps_the_product_held():
+    assert decide({"finding": "4", "decision": "drop"})["product"]["status"] == "held"
+
+
+def test_held_suspicion_goes_back_to_review_without_a_decision():
+    result = decide({"finding": "8", "decision": "review"})
+    [update] = result["updates"]
+    assert (update["state"], update["decided_by"], update["decided_at"]) == ("needs_review", "", "")
+    assert result["product"]["status"] == "held"
+    assert logged(result) == [("finding", "returned_to_review", "image_mismatch", "anna")]
+
+
+def test_send_now_names_the_partner_and_changes_no_finding():
+    result = decide({"decision": "send", "partner": "P1", "back": "/webhook/review?partner=P1"})
+    assert (result["error"], result["send"], result["partner"]) == (False, True, "P1")
+    assert result["back"] == "/webhook/review?partner=P1"
+    assert "updates" not in result
+
+
+def test_decisions_on_findings_are_not_a_send():
+    assert decide({"finding": "1", "decision": "hold"})["send"] is False
+
+
+def test_product_with_a_failed_check_stays_unchecked_while_held():
+    still_held = decide({"finding": "9", "decision": "publish"})["product"]
+    assert (still_held["status"], still_held["content_hash"]) == ("held", "")
+
+
+def test_held_product_keeps_its_version():
+    assert decide({"finding": "1", "decision": "hold"})["product"]["content_hash"] == "h"

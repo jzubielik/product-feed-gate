@@ -1,0 +1,142 @@
+{
+  "id": "sendlist001",
+  "name": "send-list",
+  "nodes": [
+    {
+      "id": "f4000000-0000-4000-8000-000000000001",
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000002",
+      "name": "Rows",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        220,
+        100
+      ],
+      "parameters": {
+        "fieldToSplitOut": "rows",
+        "include": "noOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000003",
+      "name": "List as CSV",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        100
+      ],
+      "parameters": {
+        "operation": "csv",
+        "binaryPropertyName": "data",
+        "options": {
+          "fileName": "={{ $('When called by another workflow').first().json.file_name }}"
+        }
+      }
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000004",
+      "name": "Send e-mail",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        100
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "fromEmail": "={{ $('When called by another workflow').first().json.from }}",
+        "toEmail": "={{ $('When called by another workflow').first().json.email }}",
+        "subject": "={{ $('When called by another workflow').first().json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $('When called by another workflow').first().json.message }}",
+        "options": {
+          "attachments": "data",
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "smtp001",
+          "name": "mail"
+        }
+      }
+    },
+    {
+      "id": "f4000000-0000-4000-8000-000000000005",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const list = $('When called by another workflow').first().json;\nconst mail = $input.first().json;\nreturn [{ json: { partner_id: list.partner_id, sent: !mail.error, error: mail.error ?? '' } }];"
+      }
+    }
+  ],
+  "connections": {
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows": {
+      "main": [
+        [
+          {
+            "node": "List as CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List as CSV": {
+      "main": [
+        [
+          {
+            "node": "Send e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send e-mail": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -22,7 +22,7 @@ const run = (index) => {
     const items = nodes[name];
     return { all: () => items, first: () => items[0], item: items[index] };
   };
-  const $input = { all: () => input, item: input[index] };
+  const $input = { all: () => input, first: () => input[0], item: input[index] };
   return AsyncFunction('$', '$input', '$json', '$execution', code).call(
     { helpers }, $, $input, input[index]?.json, $execution,
   );

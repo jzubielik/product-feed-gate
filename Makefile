@@ -3,7 +3,7 @@ export
 
 SET ?= demo
 
-.PHONY: up down logs reset reset-state fetch categories data corrections intake
+.PHONY: up down logs reset reset-state fetch categories data corrections intake partner-lists
 
 up:
 	@test -f .env || { echo "copy .env.example to .env and fill it in"; exit 1; }
@@ -43,5 +43,10 @@ reset-state:
 intake:
 	curl -sf -X POST http://localhost:$${N8N_PORT:-5678}/webhook/catalog-intake
 	@echo "catalog-intake finished"
+
+# Sends every partner the list of confirmed findings now, as the morning schedule does.
+partner-lists:
+	curl -sf -X POST http://localhost:$${N8N_PORT:-5678}/webhook/partner-lists
+	@echo "partner lists sent, see http://localhost:$${MAILPIT_PORT:-8025}"
 
 include ci.mk

@@ -159,6 +159,7 @@ def test_clean_verdicts_accept_the_product():
         "model",
     )
     assert (product["content_hash"], product["run_id"]) == ("h", "r1")
+    assert product["version"] == "h"
     assert product["content"] == PRODUCT["content"]
 
 
@@ -213,6 +214,7 @@ def test_failed_and_invalid_calls_go_to_review():
     assert json.loads(product["findings"][1]["details"]) == [
         {"task": "category_check", "answer": "{"}
     ]
+    assert (product["content_hash"], product["version"]) == ("", "h")
 
 
 def suspicious(product_id: str, **details) -> dict:
@@ -307,3 +309,9 @@ def test_event_carries_the_run_and_the_version():
     [event] = run_node("Events", {"Read products": [{"json": {}}]}, [item])
     assert (event["json"]["run_id"], event["json"]["content_hash"]) == ("r1", "h")
     assert event["json"]["at"] == item["json"]["checked_at"]
+
+
+def test_event_of_a_failed_check_names_the_version():
+    held = {"json": verdicts({"status": "failed", "result": None, "error": "timeout"})}
+    logged = run_node("Events", {"Read products": [{"json": {}}]}, [held])
+    assert {e["json"]["content_hash"] for e in logged} == {"h"}

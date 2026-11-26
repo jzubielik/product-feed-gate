@@ -210,12 +210,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1980,
-        100
+        2860,
+        300
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const attr = (node, name) => node?.$?.[name] ?? node?.[name];\nconst catalog = $('Parse feed').first().json.catalog;\nreturn [{ json: { feed: 'channel', last_pull: attr(catalog, 'created') } }];"
+        "jsCode": "const attr = (node, name) => node?.$?.[name] ?? node?.[name];\n// A product saved without a version had a failed check: the same products are pulled again.\nconst unchecked = $input.all().some((p) => p.json.product_id !== undefined && !p.json.content_hash);\nif (unchecked) return [];\nconst catalog = $('Parse feed').first().json.catalog;\nreturn [{ json: { feed: 'channel', last_pull: attr(catalog, 'created') } }];"
       }
     },
     {
@@ -224,8 +224,8 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        2200,
-        100
+        3080,
+        300
       ],
       "parameters": {
         "resource": "row",
@@ -340,7 +340,30 @@
         },
         "mode": "once",
         "options": {}
-      }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000017",
+      "name": "Read products",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2640,
+        300
+      ],
+      "alwaysOutputData": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "products"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true
     }
   ],
   "connections": {
@@ -436,11 +459,6 @@
       "main": [
         [
           {
-            "node": "Feed state",
-            "type": "main",
-            "index": 0
-          },
-          {
             "node": "Content checks",
             "type": "main",
             "index": 0
@@ -486,6 +504,28 @@
         [
           {
             "node": "Close findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close findings": {
+      "main": [
+        [
+          {
+            "node": "Read products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read products": {
+      "main": [
+        [
+          {
+            "node": "Feed state",
             "type": "main",
             "index": 0
           }

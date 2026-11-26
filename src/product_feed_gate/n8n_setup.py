@@ -1,6 +1,7 @@
 """Creates the data tables the workflows use, through the n8n editor's REST API."""
 
 import argparse
+import csv
 import json
 import os
 import time
@@ -36,6 +37,7 @@ TABLES = {
         "updated_at",
     ],
     "categories": ["path"],
+    "partners": ["partner_id", "name", "email", "manager_email"],
     "model_calls": [
         "run_id",
         "partner_id",
@@ -78,6 +80,9 @@ TABLES = {
 }
 # Shop data, not state: rebuilt from the file on every run.
 CATEGORIES = Path("data/categories.txt")
+PARTNERS = Path("data/partners.csv")
+# Tables loaded from the files above.
+SHOP_DATA = ["categories", "partners"]
 LOGIN_TRIES = 12
 
 
@@ -130,11 +135,11 @@ def ensure_tables(n8n: N8n, project_id: str) -> dict[str, str]:
     return created
 
 
-def load_categories(n8n: N8n, project_id: str, table_id: str, paths: list[str]) -> None:
+def insert(n8n: N8n, project_id: str, table_id: str, rows: list[dict]) -> None:
     n8n.call(
         "POST",
         f"/rest/projects/{project_id}/data-tables/{table_id}/insert",
-        {"data": [{"path": p} for p in paths], "returnType": "count"},
+        {"data": rows, "returnType": "count"},
     )
 
 
@@ -172,11 +177,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--reset", action="store_true", help="empty the tables: start from scratch")
     args = parser.parse_args(argv)
     n8n, project_id = connect()
-    drop_tables(n8n, project_id, TABLES if args.reset else ["categories"])
+    drop_tables(n8n, project_id, TABLES if args.reset else SHOP_DATA)
     created = ensure_tables(n8n, project_id)
     paths = CATEGORIES.read_text().splitlines()
-    load_categories(n8n, project_id, created["categories"], paths)
-    print(f"data tables created: {', '.join(created)}; {len(paths)} categories loaded")
+    insert(n8n, project_id, created["categories"], [{"path": p} for p in paths])
+    with PARTNERS.open(encoding="utf-8", newline="") as f:
+        partners = list(csv.DictReader(f))
+    insert(n8n, project_id, created["partners"], partners)
+    state = [name for name in created if name not in SHOP_DATA]
+    print(f"data tables created: {', '.join(state) or 'none'}")
+    print(f"shop data loaded: {len(paths)} categories, {len(partners)} partners")
 
 
 if __name__ == "__main__":
