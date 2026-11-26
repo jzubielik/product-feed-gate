@@ -1,0 +1,29 @@
+[project]
+name = "product-feed-gate"
+version = "0.1.0"
+description = "Content checks for partner catalogue feeds: rules, a language model and human review, built on n8n."
+requires-python = ">=3.12"
+dependencies = [
+    "lxml>=6.1.3",
+    "pillow>=13.0.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/product_feed_gate"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

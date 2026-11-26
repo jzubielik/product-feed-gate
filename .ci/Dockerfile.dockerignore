@@ -1,0 +1,10 @@
+# .git stays in the build context: the history scan and commit check need it.
+.venv/
+**/__pycache__/
+**/node_modules/
+dist/
+build/
+.env
+.env.*
+.cache/
+out/
