@@ -1,6 +1,7 @@
 import base64
 import json
 import re
+from datetime import UTC, datetime
 from functools import partial
 
 import pytest
@@ -163,7 +164,7 @@ TREE = ["Apparel > Shorts", "Apparel > Shorts > Cargo Shorts", "Apparel > Outerw
 PARTNERS = [{"partner_id": "P1", "email": "p1@example.com"}, {"partner_id": "P2", "email": ""}]
 
 
-def page(cards: list, images: list | None = None, partner: str | None = None, rows=None) -> str:
+def page(cards, images=None, partner: str | None = None, rows=None, products=None) -> str:
     findings = (
         rows if rows is not None else [f for c in cards for f in c["json"].get("findings", [])]
     )
@@ -172,6 +173,7 @@ def page(cards: list, images: list | None = None, partner: str | None = None, ro
         "Read findings": [{"json": f} for f in findings],
         "Read categories": [{"json": {"path": p}} for p in TREE],
         "Read partners": [{"json": p} for p in PARTNERS],
+        "Read products": products or [],
         "Cards": cards,
     }
     return review("Build page", nodes, images or [{} for _ in cards])[0]["json"]["html"]
@@ -360,3 +362,57 @@ def test_confidence_always_has_two_decimals():
     html = page([card("A", suspicion(confidence="1"), suspicion(id=2, confidence="0.9"))])
     assert "Model, confidence 1.00" in html
     assert "Model, confidence 0.90" in html
+
+
+def published_page(partner: str | None = None) -> str:
+    today = datetime.now(UTC).strftime("%Y-%m-%dT09:42:00.000Z")
+    rows = [
+        finding("A", "image_mismatch", "dismissed", id=21, decided_by="anna", decided_at=today),
+        finding(
+            "B", "ean_invalid", "dismissed", "rule", id=22, decided_by="anna", decided_at=today
+        ),
+        finding(
+            "C",
+            "image_mismatch",
+            "dismissed",
+            id=23,
+            decided_by="anna",
+            decided_at="2020-01-01T10:00:00Z",
+        ),
+        finding("D", "image_mismatch", "dismissed", id=24, decided_by="anna", decided_at=today),
+        finding("E", "image_mismatch", "dismissed", id=25, decided_at=today),
+        finding(
+            "F",
+            "ean_invalid",
+            "dismissed",
+            "rule",
+            id=26,
+            decided_by="anna",
+            decided_at=today,
+            partner_id="P2",
+        ),
+    ]
+    products = [product(p, "accepted") for p in "ABCE"] + [product("D", "held")]
+    products.append(product("F", "accepted", partner_id="P2"))
+    return page([{"json": {}}], partner=partner, rows=rows, products=products)
+
+
+def test_products_published_by_decision_today_can_be_undone():
+    html = published_page()
+    undo = re.findall(
+        r'name="finding" value="(\d+)"><input type="hidden" name="decision" value="undo"', html
+    )
+    assert sorted(undo) == ["21", "22", "26"]
+    assert "09:42 · anna" in html
+    assert "<b>A</b> (A) · dropped suspicion: image doesn&#39;t match the text" in html
+    assert "<b>B</b> (B) · dropped finding: invalid EAN" in html
+
+
+def test_published_products_follow_the_partner_filter():
+    html = published_page(partner="P2")
+    assert 'name="finding" value="26"' in html
+    assert 'name="finding" value="21"' not in html
+
+
+def test_nothing_published_today_is_said_plainly():
+    assert "No product was published by a decision today." in page([{"json": {}}])

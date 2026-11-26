@@ -38,13 +38,16 @@ FINDINGS = [
     finding(8, "F", "image_mismatch", "confirmed", decided_by="anna"),
     finding(9, "G", "model_unavailable", "needs_review"),
     finding(10, "G", "ean_invalid", "confirmed", source="rule"),
+    finding(11, "H", "image_mismatch", "dismissed", decided_by="anna"),
+    finding(12, "H", "ean_invalid", "dismissed", source="rule", decided_by="anna"),
+    {**finding(13, "I", "image_mismatch", "dismissed", decided_by="anna"), "content_hash": "old"},
 ]
 
 
 # G was saved without a version: its check failed.
 PRODUCTS = [
     {"partner_id": "P1", "product_id": p, "content_hash": "" if p == "G" else "h"}
-    for p in "ABCDEFG"
+    for p in "ABCDEFGHI"
 ]
 
 
@@ -135,6 +138,9 @@ def test_category_is_ignored_when_publishing_or_for_other_findings():
         ({"finding": "1", "decision": "drop"}, 409),
         ({"finding": "1", "decision": "review"}, 409),
         ({"finding": "7", "decision": "review"}, 409),
+        ({"finding": "1", "decision": "undo"}, 409),
+        ({"finding": "6", "decision": "undo"}, 409),
+        ({"finding": "13", "decision": "undo"}, 409),
         ({"finding": "99", "decision": "hold"}, 404),
         ({"finding": "6", "decision": "publish"}, 409),
         ({"finding": "4", "decision": "hold"}, 409),
@@ -208,3 +214,19 @@ def test_product_with_a_failed_check_stays_unchecked_while_held():
 
 def test_held_product_keeps_its_version():
     assert decide({"finding": "1", "decision": "hold"})["product"]["content_hash"] == "h"
+
+
+def test_undoing_a_dropped_suspicion_puts_it_back_in_the_queue():
+    result = decide({"finding": "11", "decision": "undo"})
+    [update] = result["updates"]
+    assert (update["state"], update["decided_by"], update["decided_at"]) == ("needs_review", "", "")
+    assert (result["product"]["status"], result["product"]["content_hash"]) == ("held", "h")
+    assert logged(result) == [
+        ("finding", "decision_undone", "image_mismatch", "anna"),
+        ("product", "held", "", "anna"),
+    ]
+
+
+def test_undoing_a_dropped_rule_finding_puts_it_back_to_send():
+    [update] = decide({"finding": "12", "decision": "undo"})["updates"]
+    assert (update["state"], update["decided_by"]) == ("confirmed", "")
