@@ -1,0 +1,400 @@
+{
+  "id": "catalogintake001",
+  "name": "catalog-intake",
+  "nodes": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000002",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000013",
+      "name": "Run via webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "b0000000-0000-4000-8000-000000000001",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "catalog-intake",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "noData"
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000003",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "feed_url",
+              "type": "string",
+              "value": "http://feed-mock:8080/feed/products"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000005",
+      "name": "Read feed state",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        100
+      ],
+      "alwaysOutputData": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "feed_state"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000006",
+      "name": "Fetch feed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "url": "={{ $('Settings').first().json.feed_url }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "changed_since",
+              "value": "={{ $json.last_pull || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000007",
+      "name": "Parse feed",
+      "type": "n8n-nodes-base.xml",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "mode": "xmlToJson",
+        "dataPropertyName": "data",
+        "options": {
+          "explicitArray": false
+        }
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000008",
+      "name": "Map to products",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const list = (value) => (value === undefined ? [] : [].concat(value));\nconst text = (node) => (node === undefined ? '' : typeof node === 'string' ? node : node._ ?? '');\n// The XML node merges attributes into the element by default; older settings keep them under \"$\".\nconst attr = (node, name) => node?.$?.[name] ?? node?.[name];\n\nconst products = [];\nfor (const feed of $input.all()) {\n  const catalog = feed.json.catalog;\n  for (const p of list(catalog.products?.product)) {\n    const images = list(p.media?.image).sort((a, b) => Number(attr(a, 'sort')) - Number(attr(b, 'sort')));\n    const record = {\n      partner_id: attr(p, 'partner'),\n      product_id: attr(p, 'id'),\n      changed: attr(p, 'changed'),\n      language: attr(list(p.name)[0], 'xml:lang'),\n      name: text(list(p.name)[0]),\n      description: text(list(p.description)[0]),\n      brand: text(p.brand),\n      category: text(list(p.categories.category)[0]),\n      attributes: Object.fromEntries(list(p.attributes?.attribute).map((a) => [attr(a, 'key'), text(a)])),\n      image_url: images.length ? text(images[0]) : '',\n      articles: list(p.articles.article).map((a) => ({\n        article_id: attr(a, 'id'),\n        ean: a.ean ?? '',\n        variant: Object.fromEntries(list(a.variant).map((v) => [attr(v, 'key'), text(v)])),\n        price: Number(a.price.sale),\n        regular_price: a.price.regular === undefined ? null : Number(a.price.regular),\n        currency: attr(a.price, 'currency'),\n        stock: a.stock === undefined ? null : Number(a.stock),\n      })),\n    };\n    const checked = {\n      name: record.name,\n      description: record.description,\n      brand: record.brand,\n      category: record.category,\n      attributes: record.attributes,\n      image_url: record.image_url,\n      eans: record.articles.map((a) => a.ean),\n    };\n    products.push({ json: { ...record, checked_content: JSON.stringify(checked) } });\n  }\n}\nreturn products;"
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000009",
+      "name": "Content hash",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "value": "={{ $json.checked_content }}",
+        "dataPropertyName": "content_hash"
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000010",
+      "name": "Product records",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "include": "except",
+        "excludeFields": "checked_content",
+        "assignments": {
+          "assignments": []
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000011",
+      "name": "Feed state",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const attr = (node, name) => node?.$?.[name] ?? node?.[name];\nconst catalog = $('Parse feed').first().json.catalog;\nreturn [{ json: { feed: 'channel', last_pull: attr(catalog, 'created') } }];"
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000012",
+      "name": "Save feed state",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "feed_state"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "feed",
+              "condition": "eq",
+              "keyValue": "={{ $json.feed }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "feed": "={{ $json.feed }}",
+            "last_pull": "={{ $json.last_pull }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "feed",
+              "displayName": "feed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_pull",
+              "displayName": "last_pull",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read feed state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read feed state": {
+      "main": [
+        [
+          {
+            "node": "Fetch feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch feed": {
+      "main": [
+        [
+          {
+            "node": "Parse feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse feed": {
+      "main": [
+        [
+          {
+            "node": "Map to products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map to products": {
+      "main": [
+        [
+          {
+            "node": "Content hash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Content hash": {
+      "main": [
+        [
+          {
+            "node": "Product records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Product records": {
+      "main": [
+        [
+          {
+            "node": "Feed state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Feed state": {
+      "main": [
+        [
+          {
+            "node": "Save feed state",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run via webhook": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

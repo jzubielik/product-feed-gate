@@ -3,13 +3,15 @@ export
 
 SET ?= demo
 
-.PHONY: up down logs reset fetch categories data corrections
+.PHONY: up down logs reset reset-state fetch categories data corrections intake
 
 up:
 	@test -f .env || { echo "copy .env.example to .env and fill it in"; exit 1; }
 	mkdir -p out/feed
 	docker compose up -d --wait
 	sh scripts/setup-owner.sh
+	uv run python -m product_feed_gate.n8n_setup
+	sh scripts/import-workflows.sh
 	@echo "n8n ready at http://localhost:$${N8N_PORT:-5678}"
 
 down:
@@ -33,5 +35,13 @@ data:
 # The same feed after the partner's corrections; corrected products carry a later date.
 corrections:
 	uv run python -m product_feed_gate.generate data/demo.csv --corrections data/demo-corrections.csv
+
+# Empties the data tables: the next intake pulls and checks the whole feed.
+reset-state:
+	uv run python -m product_feed_gate.n8n_setup --reset
+
+intake:
+	curl -sf -X POST http://localhost:$${N8N_PORT:-5678}/webhook/catalog-intake
+	@echo "catalog-intake finished"
 
 include ci.mk
