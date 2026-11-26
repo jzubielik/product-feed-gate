@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+  <xs:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="xml.xsd"/>
+
+  <xs:complexType name="text">
+    <xs:simpleContent>
+      <xs:extension base="nonEmpty">
+        <xs:attribute ref="xml:lang" use="required"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:simpleType name="nonEmpty">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="catalog">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="suppliers">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="supplier" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="name" type="nonEmpty"/>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="nonEmpty" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="products">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="product" type="product" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:string" use="required"/>
+      <xs:attribute name="created" type="xs:dateTime" use="required"/>
+    </xs:complexType>
+    <xs:unique name="productId">
+      <xs:selector xpath="products/product"/>
+      <xs:field xpath="@id"/>
+    </xs:unique>
+    <xs:key name="supplierId">
+      <xs:selector xpath="suppliers/supplier"/>
+      <xs:field xpath="@id"/>
+    </xs:key>
+    <xs:keyref name="productPartner" refer="supplierId">
+      <xs:selector xpath="products/product"/>
+      <xs:field xpath="@partner"/>
+    </xs:keyref>
+  </xs:element>
+
+  <xs:complexType name="product">
+    <xs:sequence>
+      <xs:element name="name" type="text" maxOccurs="unbounded"/>
+      <xs:element name="description" type="text" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="brand" type="nonEmpty" minOccurs="0"/>
+      <xs:element name="categories">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="category" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:simpleContent>
+                  <xs:extension base="nonEmpty">
+                    <xs:attribute name="type" type="nonEmpty" use="required"/>
+                  </xs:extension>
+                </xs:simpleContent>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="attributes" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="attribute" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:simpleContent>
+                  <xs:extension base="nonEmpty">
+                    <xs:attribute name="key" type="nonEmpty" use="required"/>
+                    <xs:attribute ref="xml:lang"/>
+                  </xs:extension>
+                </xs:simpleContent>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="media" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="image" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:simpleContent>
+                  <xs:extension base="xs:anyURI">
+                    <xs:attribute name="sort" type="xs:positiveInteger" use="required"/>
+                  </xs:extension>
+                </xs:simpleContent>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="articles">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="article" type="article" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="id" type="nonEmpty" use="required"/>
+    <xs:attribute name="partner" type="nonEmpty" use="required"/>
+    <xs:attribute name="changed" type="xs:dateTime" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="article">
+    <xs:sequence>
+      <xs:element name="ean" minOccurs="0">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:pattern value="[0-9]{13}"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="variant" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:simpleContent>
+            <xs:extension base="nonEmpty">
+              <xs:attribute name="key" type="nonEmpty" use="required"/>
+            </xs:extension>
+          </xs:simpleContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="price">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="sale" type="xs:decimal"/>
+            <xs:element name="regular" type="xs:decimal" minOccurs="0"/>
+          </xs:sequence>
+          <xs:attribute name="currency" use="required">
+            <xs:simpleType>
+              <xs:restriction base="xs:string">
+                <xs:pattern value="[A-Z]{3}"/>
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="stock" type="xs:nonNegativeInteger" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="nonEmpty" use="required"/>
+  </xs:complexType>
+</xs:schema>
