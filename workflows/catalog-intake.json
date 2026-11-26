@@ -192,7 +192,14 @@
         "include": "except",
         "excludeFields": "checked_content",
         "assignments": {
-          "assignments": []
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "run_id",
+              "type": "string",
+              "value": "={{ $execution.id }}"
+            }
+          ]
         },
         "options": {}
       }
@@ -266,6 +273,27 @@
             }
           ]
         },
+        "options": {}
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000014",
+      "name": "Content checks",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        300
+      ],
+      "alwaysOutputData": true,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "contentchecks001"
+        },
+        "mode": "once",
         "options": {}
       }
     }
@@ -364,6 +392,11 @@
         [
           {
             "node": "Feed state",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Content checks",
             "type": "main",
             "index": 0
           }

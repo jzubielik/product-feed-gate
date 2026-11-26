@@ -64,7 +64,17 @@ TABLES = {
         "held:number",
         "errors:number",
     ],
-    "events": ["at", "entity", "partner_id", "product_id", "finding", "event", "actor", "details"],
+    "events": [
+        "at",
+        "run_id",
+        "entity",
+        "partner_id",
+        "product_id",
+        "content_hash",
+        "finding",
+        "event",
+        "actor",
+    ],
 }
 # Shop data, not state: rebuilt from the file on every run.
 CATEGORIES = Path("data/categories.txt")

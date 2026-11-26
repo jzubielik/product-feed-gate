@@ -1,0 +1,309 @@
+import json
+from functools import partial
+
+import pytest
+from n8n_code import run_node
+
+run_node = partial(run_node, "content-checks")
+
+TREE = [
+    "Apparel",
+    "Apparel > Shorts",
+    "Apparel > Shorts > Cargo Shorts",
+    "Apparel > Shorts > Chino Shorts",
+    "Apparel > Hats",
+    "Toys",
+]
+JPEG = {"image": {"mimeType": "image/jpeg", "data": "AA=="}}
+NODES = {
+    "Settings": [{"json": {"required_fields": ["description", "image"]}}],
+    "Read categories": [{"json": {"path": p}} for p in TREE],
+}
+
+
+def article(**changes) -> dict:
+    return {
+        "article_id": "A1",
+        "ean": "4006381333931",
+        "price": 10,
+        "regular_price": None,
+        **changes,
+    }
+
+
+def record(binary: dict | None = JPEG, **changes) -> dict:
+    product = {
+        "partner_id": "P1",
+        "product_id": "X",
+        "run_id": "r1",
+        "name": "Shorts",
+        "description": "Linen shorts",
+        "brand": "B",
+        "category": "Apparel > Shorts > Chino Shorts",
+        "image_url": "http://feed-mock/media/x.jpg",
+        "content_hash": "h",
+        "articles": [article()],
+    }
+    item = {"json": {**product, **changes}}
+    if binary:
+        item["binary"] = binary
+    return item
+
+
+def apply_rules(item: dict) -> dict:
+    return run_node("Apply rules", NODES, [item])[0]
+
+
+def found(item: dict) -> list:
+    return [(f["type"], f["details"]) for f in item["json"]["findings"]]
+
+
+def test_complete_product_passes_with_content_siblings_and_image():
+    item = apply_rules(record())
+    assert (item["json"]["status"], item["json"]["findings"]) == ("accepted", [])
+    assert item["json"]["checked_by"] == "rules"
+    assert item["json"]["siblings"] == ["Cargo Shorts"]
+    assert json.loads(item["json"]["content"]) == {
+        "name": "Shorts",
+        "description": "Linen shorts",
+        "brand": "B",
+        "category": "Apparel > Shorts > Chino Shorts",
+        "image_url": "http://feed-mock/media/x.jpg",
+    }
+    assert item["binary"] == JPEG
+
+
+def test_siblings_of_a_top_level_category_are_the_other_top_levels():
+    assert apply_rules(record(category="Apparel"))["json"]["siblings"] == ["Toys"]
+
+
+@pytest.mark.parametrize(
+    ("item", "expected"),
+    [
+        (record(description="  "), [("field_missing:description", "")]),
+        (
+            record(None, image_url="", error={"message": "Invalid URL"}),
+            [("field_missing:image", "")],
+        ),
+        (record(None, error={"message": "timeout"}), [("image_unavailable", "timeout")]),
+        (record(None, error="socket hang up"), [("image_unavailable", "socket hang up")]),
+        (record({"image": {"mimeType": "text/html"}}), [("image_unavailable", "text/html")]),
+        (record(category="Apparel > Jeans"), [("category_unknown", "Apparel > Jeans")]),
+        (record(articles=[article(ean="4006381333932")]), [("ean_invalid", "A1")]),
+        (record(articles=[article(ean="")]), []),
+        (record(articles=[article(price=0)]), [("price_invalid", "A1")]),
+        (record(articles=[article(regular_price=8)]), [("price_invalid", "A1")]),
+    ],
+)
+def test_rule_findings(item, expected):
+    result = apply_rules(item)
+    assert found(result) == expected
+    assert result["json"]["status"] == ("held" if expected else "accepted")
+    assert "error" not in result["json"]
+
+
+def test_rule_finding_names_its_product_version():
+    finding = apply_rules(record(description=""))["json"]["findings"][0]
+    assert (finding["partner_id"], finding["product_id"], finding["content_hash"]) == (
+        "P1",
+        "X",
+        "h",
+    )
+    assert (finding["source"], finding["state"]) == ("rule", "confirmed")
+
+
+def checked(**changes) -> dict:
+    return apply_rules(record(**changes))
+
+
+def test_check_requests_split_image_and_category():
+    image, category = run_node("Check requests", {}, [checked()])
+    assert (image["json"]["task"], image["json"]["run_id"]) == ("image_check", "r1")
+    assert "image" in image["binary"]
+    assert category["json"]["task"] == "category_check"
+    assert category["json"]["siblings"] == ["Cargo Shorts"]
+    assert "binary" not in category
+
+
+PRODUCT = checked()["json"]
+IMAGE_OK = {"image_verdict": "match", "mismatch_type": None, "confidence": 0.9, "reason": "Fits."}
+CATEGORY_OK = {
+    "product_kind": "shorts",
+    "parent_kind": "shorts",
+    "naming_sibling": None,
+    "reason": "Same kind.",
+    "category_verdict": "ok",
+    "confidence": 0.9,
+}
+
+
+def call(task: str, product: dict = PRODUCT, **fields) -> dict:
+    result = IMAGE_OK if task == "image_check" else CATEGORY_OK
+    return {"json": {"task": task, "product": product, "status": "ok", "result": result, **fields}}
+
+
+def verdicts(image: dict | None = None, category: dict | None = None) -> dict:
+    items = [call("image_check", **(image or {})), call("category_check", **(category or {}))]
+    return run_node("Apply verdicts", {}, items)[0]["json"]
+
+
+def kinds(product: dict) -> list:
+    return [(f["type"], f["state"]) for f in product["findings"]]
+
+
+def test_clean_verdicts_accept_the_product():
+    product = verdicts()
+    assert (product["status"], product["findings"], product["checked_by"]) == (
+        "accepted",
+        [],
+        "model",
+    )
+    assert (product["content_hash"], product["run_id"]) == ("h", "r1")
+    assert product["content"] == PRODUCT["content"]
+
+
+@pytest.mark.parametrize(
+    ("image", "category", "expected"),
+    [
+        (None, {"category_verdict": "suspicious"}, [("category_suspicious", "needs_review")]),
+        (None, {"category_verdict": "insufficient_data"}, [("insufficient_data", "confirmed")]),
+        (
+            {"image_verdict": "mismatch", "mismatch_type": "different_color"},
+            None,
+            [("image_mismatch", "needs_review")],
+        ),
+    ],
+)
+def test_model_verdicts_become_findings(image, category, expected):
+    product = verdicts(
+        {"result": {**IMAGE_OK, **(image or {})}}, {"result": {**CATEGORY_OK, **(category or {})}}
+    )
+    assert kinds(product) == expected
+    assert product["status"] == "held"
+
+
+def test_naming_sibling_is_the_suggested_category():
+    answer = {**CATEGORY_OK, "category_verdict": "suspicious", "naming_sibling": "Cargo Shorts"}
+    details = json.loads(verdicts(category={"result": answer})["findings"][0]["details"])
+    assert details["suggested_category"] == "Apparel > Shorts > Cargo Shorts"
+
+
+def test_products_of_two_partners_with_one_id_stay_apart():
+    other = {**PRODUCT, "partner_id": "P2"}
+    items = [call("image_check"), call("category_check"), call("image_check", other)]
+    items.append(call("category_check", other))
+    products = run_node("Apply verdicts", {}, items)
+    assert [(p["json"]["partner_id"], p["json"]["product_id"]) for p in products] == [
+        ("P1", "X"),
+        ("P2", "X"),
+    ]
+
+
+def test_failed_and_invalid_calls_go_to_review():
+    failed = {"status": "failed", "result": None, "error": "timeout"}
+    invalid = {"status": "invalid_response", "result": None, "answer": "{"}
+    product = verdicts(failed, invalid)
+    assert kinds(product) == [
+        ("model_unavailable", "needs_review"),
+        ("model_invalid_response", "needs_review"),
+    ]
+    assert json.loads(product["findings"][0]["details"]) == [
+        {"task": "image_check", "error": "timeout"}
+    ]
+    assert json.loads(product["findings"][1]["details"]) == [
+        {"task": "category_check", "answer": "{"}
+    ]
+
+
+def suspicious(product_id: str, **details) -> dict:
+    answer = {**CATEGORY_OK, "category_verdict": "suspicious", **details}
+    finding = {
+        "partner_id": "P1",
+        "product_id": product_id,
+        "type": "category_suspicious",
+        "details": json.dumps(answer),
+        "content_hash": "h",
+    }
+    return {"json": {"partner_id": "P1", "product_id": product_id, "findings": [finding]}}
+
+
+def test_suggestion_only_for_suspicions_without_a_named_sibling():
+    nodes = {
+        "Read categories": NODES["Read categories"],
+        "Passed rules": [{"json": {**PRODUCT, "product_id": p}, "binary": JPEG} for p in "ABC"],
+        "Apply verdicts": [
+            suspicious("A"),
+            suspicious("B", suggested_category="Apparel > Shorts > Cargo Shorts"),
+            {"json": {"partner_id": "P1", "product_id": "C", "findings": []}},
+        ],
+    }
+    [request] = run_node("Suggestion request", nodes, [])
+    assert request["json"]["product"]["product_id"] == "A"
+    assert (request["json"]["task"], request["json"]["run_id"]) == ("category_suggestion", "r1")
+    assert request["json"]["categories"] == TREE
+    assert "binary" not in request
+
+
+def add_suggestion(answer: dict) -> dict:
+    nodes = {"Apply verdicts": [suspicious("X")]}
+    item = {"json": {"product": {"partner_id": "P1", "product_id": "X"}, **answer}}
+    return json.loads(run_node("Add suggestion", nodes, [item])[0]["json"]["details"])
+
+
+def test_suggestion_is_added_to_the_category_finding():
+    result = {"suggested_category": "Apparel > Shorts", "reason": "Shorts."}
+    details = add_suggestion({"status": "ok", "result": result})
+    assert (details["suggested_category"], details["suggestion_reason"]) == (
+        "Apparel > Shorts",
+        "Shorts.",
+    )
+    assert details["reason"] == "Same kind."
+
+
+def test_failed_suggestion_is_recorded_on_the_finding():
+    details = add_suggestion({"status": "failed", "result": None, "error": "timeout"})
+    assert (details["suggestion_status"], details["suggestion_error"]) == ("failed", "timeout")
+    assert "suggested_category" not in details
+
+
+def events(items: list, known: list | None = None) -> list:
+    nodes = {"Read products": [{"json": k} for k in (known or [{}])]}
+    return [
+        (e["json"]["entity"], e["json"]["event"], e["json"]["finding"], e["json"]["actor"])
+        for e in run_node("Events", nodes, items)
+    ]
+
+
+def test_new_product_held_by_a_rule():
+    assert events([checked(description="")]) == [
+        ("product", "first_seen", "", "rules"),
+        ("finding", "created", "field_missing:description", "rules"),
+        ("product", "held", "", "rules"),
+    ]
+
+
+def test_product_that_passed_the_rules_has_no_outcome_yet():
+    assert events([checked()]) == [("product", "first_seen", "", "rules")]
+
+
+def test_known_product_is_not_seen_for_the_first_time():
+    assert events([checked()], known=[{"partner_id": "P1", "product_id": "X"}]) == []
+
+
+def test_model_gives_the_outcome():
+    accepted = {"json": verdicts()}
+    held = {
+        "json": verdicts(category={"result": {**CATEGORY_OK, "category_verdict": "suspicious"}})
+    }
+    assert events([accepted]) == [("product", "accepted", "", "model")]
+    assert events([held]) == [
+        ("finding", "created", "category_suspicious", "model"),
+        ("product", "held", "", "model"),
+    ]
+
+
+def test_event_carries_the_run_and_the_version():
+    item = checked()
+    [event] = run_node("Events", {"Read products": [{"json": {}}]}, [item])
+    assert (event["json"]["run_id"], event["json"]["content_hash"]) == ("r1", "h")
+    assert event["json"]["at"] == item["json"]["checked_at"]
