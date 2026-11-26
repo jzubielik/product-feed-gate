@@ -51,31 +51,42 @@ def described(type_: str, details, source: str = "model") -> dict:
         ("image_unavailable", "text/html", "rule", "(text/html)", "JPEG or PNG"),
         (
             "category_suspicious",
-            {"reason": "Shorts are not snow suits.", "suggested_category": "Apparel > Shorts"},
+            {
+                "reason": "Shorts, and no sibling names them.",
+                "product_kind": "shorts",
+                "assigned_category": "Apparel > Snow Pants",
+                "suggested_category": "Apparel > Shorts",
+            },
             "model",
-            "Shorts are not snow suits.",
+            'The category "Apparel > Snow Pants" is not a category for shorts.',
             "Move the product to Apparel > Shorts.",
         ),
         (
             "category_suspicious",
             {"reason": "Wrong.", "suggestion_status": "failed"},
             "model",
-            "Wrong.",
+            "The assigned category does not fit the product.",
             "Choose a category",
         ),
-        ("insufficient_data", {"reason": "Too short."}, "model", "Too short.", "more detail"),
+        (
+            "insufficient_data",
+            {"reason": "Too short."},
+            "model",
+            "The text does not say clearly what the product is.",
+            "more detail",
+        ),
         (
             "image_mismatch",
             {"mismatch_type": "different_color", "reason": "Red, not blue."},
             "model",
-            "different colour: Red, not blue.",
+            "The image shows the product in a different colour than the text describes.",
             "colour described",
         ),
         (
             "image_mismatch",
             {"mismatch_type": "different_product", "reason": "Bottles."},
             "model",
-            "different product: Bottles.",
+            "The image shows a different product than the text describes.",
             "Replace the image",
         ),
         ("model_unavailable", [{"task": "image_check"}], "model", "could not be run", "by hand"),
@@ -84,6 +95,9 @@ def described(type_: str, details, source: str = "model") -> dict:
 def test_every_finding_type_is_described(type_, details, source, wrong, todo):
     item = described(type_, details, source)
     assert wrong in item["what_is_wrong"]
+    # The model's own sentence is not part of what the partner reads.
+    if isinstance(details, dict) and "reason" in details:
+        assert details["reason"] not in item["what_is_wrong"] + item["what_to_do"]
     assert todo in item["what_to_do"]
 
 
@@ -245,7 +259,7 @@ def test_category_suspicion_compares_paths_and_can_be_changed():
     assert 'value="Apparel &gt; Shorts"' in html
     assert '<datalist id="tree"><option value="Apparel &gt; Shorts">' in html
     assert "move the product to the category above." in html
-    assert "Shorts are not snow pants." in html
+    assert "<b>Model's note</b> Shorts are not snow pants." in html
 
 
 def test_category_suspicion_without_a_suggestion_has_an_empty_field():
@@ -416,3 +430,10 @@ def test_published_products_follow_the_partner_filter():
 
 def test_nothing_published_today_is_said_plainly():
     assert "No product was published by a decision today." in page([{"json": {}}])
+
+
+def test_models_reason_is_shown_as_a_note_to_the_reviewer():
+    details = json.dumps({"reason": "Shows bottles <b>not</b> a hat."})
+    html = page([card("A", suspicion(details=details))])
+    assert "<b>Model's note</b> Shows bottles &lt;b&gt;not&lt;/b&gt; a hat." in html
+    assert "Model's note" not in page([card("A", suspicion())])

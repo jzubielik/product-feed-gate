@@ -187,6 +187,7 @@ def test_naming_sibling_is_the_suggested_category():
     answer = {**CATEGORY_OK, "category_verdict": "suspicious", "naming_sibling": "Cargo Shorts"}
     details = json.loads(verdicts(category={"result": answer})["findings"][0]["details"])
     assert details["suggested_category"] == "Apparel > Shorts > Cargo Shorts"
+    assert details["assigned_category"] == "Apparel > Shorts > Chino Shorts"
 
 
 def test_products_of_two_partners_with_one_id_stay_apart():
