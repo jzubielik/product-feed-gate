@@ -1,3 +1,7 @@
+import urllib.error
+
+import pytest
+
 from product_feed_gate import n8n_setup
 
 
@@ -40,3 +44,35 @@ def test_categories_are_rebuilt_and_state_is_kept(monkeypatch, tmp_path):
     assert deleted == ["/rest/projects/p/data-tables/id-categories"]
     inserts = [body for method, path, body in n8n.calls if path.endswith("/insert")]
     assert inserts == [{"data": [{"path": "A"}, {"path": "A > B"}], "returnType": "count"}]
+
+
+class BusyN8n:
+    """Refuses the first sign-ins with 429, as n8n does after too many attempts."""
+
+    def __init__(self, refusals: int):
+        self.refusals = refusals
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        if path == "/rest/login" and self.refusals:
+            self.refusals -= 1
+            raise urllib.error.HTTPError(path, 429, "Too Many Requests", None, None)
+        return {"id": "p"}
+
+
+@pytest.fixture
+def owner(monkeypatch):
+    monkeypatch.setenv("N8N_OWNER_EMAIL", "owner@example.com")
+    monkeypatch.setenv("N8N_OWNER_PASSWORD", "secret")
+
+
+def test_sign_in_waits_while_n8n_limits_attempts(monkeypatch, owner):
+    monkeypatch.setattr(n8n_setup, "N8n", lambda url: BusyN8n(refusals=2))
+    waits = []
+    _, project_id = n8n_setup.connect(wait=waits.append)
+    assert (project_id, waits) == ("p", [10, 10])
+
+
+def test_sign_in_gives_up_after_the_last_try(monkeypatch, owner):
+    monkeypatch.setattr(n8n_setup, "N8n", lambda url: BusyN8n(refusals=99))
+    with pytest.raises(urllib.error.HTTPError):
+        n8n_setup.connect(wait=lambda seconds: None)

@@ -11,6 +11,16 @@ publish() {
     docker compose exec -T n8n n8n publish:workflow --id="$(workflow_id "$1")"
 }
 
+: "${XAI_API_KEY:?set XAI_API_KEY in .env}"
+
+# Workflows refer to credentials by fixed ids, which only this import can set.
+credentials=$(mktemp -t n8n-credentials.XXXXXX)
+trap 'rm -f "$credentials"; docker compose exec -T n8n rm -f /tmp/credentials.json' EXIT
+uv run --quiet python -m product_feed_gate.n8n_credentials "$credentials"
+docker compose cp "$credentials" n8n:/tmp/credentials.json >/dev/null
+docker compose exec -T n8n n8n import:credentials --input=/tmp/credentials.json >/dev/null
+echo "credentials imported: xai, n8n-api"
+
 for file in workflows/*.json; do
     docker compose cp "$file" n8n:/tmp/workflow.json >/dev/null
     docker compose exec -T n8n n8n import:workflow --input=/tmp/workflow.json >/dev/null

@@ -21,12 +21,17 @@ for _ in $(seq 1 90); do
     esac
 done
 
-if curl -sf -X POST "$url/rest/login" -H 'Content-Type: application/json' \
-    -d "$(printf '{"emailOrLdapLoginId":"%s","password":"%s"}' "$N8N_OWNER_EMAIL" "$N8N_OWNER_PASSWORD")" \
-    >/dev/null; then
-    echo "owner already set up: $N8N_OWNER_EMAIL"
-    exit 0
-fi
+# n8n limits sign-in attempts per minute; 429 means wait, not a wrong password.
+login=$(printf '{"emailOrLdapLoginId":"%s","password":"%s"}' "$N8N_OWNER_EMAIL" "$N8N_OWNER_PASSWORD")
+for _ in $(seq 1 12); do
+    code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url/rest/login" \
+        -H 'Content-Type: application/json' -d "$login" || true)
+    case "$code" in
+        200) echo "owner already set up: $N8N_OWNER_EMAIL"; exit 0 ;;
+        429) echo "n8n limits sign-ins, waiting 10 s"; sleep 10 ;;
+        *) break ;;
+    esac
+done
 
 echo "setup-owner: could not create or sign in as the owner. Last reply: $reply" >&2
 exit 1

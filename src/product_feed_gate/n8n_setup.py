@@ -3,7 +3,10 @@
 import argparse
 import json
 import os
+import time
+import urllib.error
 import urllib.request
+from http import HTTPStatus
 from pathlib import Path
 
 TABLES = {
@@ -33,9 +36,39 @@ TABLES = {
         "updated_at",
     ],
     "categories": ["path"],
+    "model_calls": [
+        "run_id",
+        "partner_id",
+        "product_id",
+        "content_hash",
+        "task",
+        "status",
+        "verdict",
+        "input_tokens:number",
+        "output_tokens:number",
+        "cost_usd:number",
+        "model",
+        "prompt_version",
+        "execution_id",
+        "created_at",
+    ],
+    "runs": [
+        "run_id",
+        "started_at",
+        "finished_at",
+        "pulled:number",
+        "unchanged:number",
+        "held_by_rules:number",
+        "checked_by_model:number",
+        "accepted:number",
+        "held:number",
+        "errors:number",
+    ],
+    "events": ["at", "entity", "partner_id", "product_id", "finding", "event", "actor", "details"],
 }
 # Shop data, not state: rebuilt from the file on every run.
 CATEGORIES = Path("data/categories.txt")
+LOGIN_TRIES = 12
 
 
 class N8n:
@@ -57,6 +90,12 @@ class N8n:
             return json.loads(response.read())["data"]
 
 
+def column(spec: str) -> dict:
+    """A column from "name" (a string column) or "name:type"."""
+    name, _, kind = spec.partition(":")
+    return {"name": name, "type": kind or "string"}
+
+
 def drop_tables(n8n: N8n, project_id: str, names) -> None:
     for table in n8n.call("GET", f"/rest/projects/{project_id}/data-tables")["data"]:
         if table["name"] in names:
@@ -75,7 +114,7 @@ def ensure_tables(n8n: N8n, project_id: str) -> dict[str, str]:
         table = n8n.call(
             "POST",
             f"/rest/projects/{project_id}/data-tables",
-            {"name": name, "columns": [{"name": c, "type": "string"} for c in columns]},
+            {"name": name, "columns": [column(c) for c in columns]},
         )
         created[name] = table["id"]
     return created
@@ -89,17 +128,23 @@ def load_categories(n8n: N8n, project_id: str, table_id: str, paths: list[str]) 
     )
 
 
-def connect() -> tuple[N8n, str]:
+def connect(wait=time.sleep) -> tuple[N8n, str]:
     """Logs in as the owner; returns the client and the owner's project id."""
     n8n = N8n(f"http://localhost:{os.environ.get('N8N_PORT', '5678')}")
-    n8n.call(
-        "POST",
-        "/rest/login",
-        {
-            "emailOrLdapLoginId": os.environ["N8N_OWNER_EMAIL"],
-            "password": os.environ["N8N_OWNER_PASSWORD"],
-        },
-    )
+    credentials = {
+        "emailOrLdapLoginId": os.environ["N8N_OWNER_EMAIL"],
+        "password": os.environ["N8N_OWNER_PASSWORD"],
+    }
+    # n8n limits sign-in attempts per minute; 429 means wait, not a wrong password.
+    for attempt in range(LOGIN_TRIES):
+        try:
+            n8n.call("POST", "/rest/login", credentials)
+            break
+        except urllib.error.HTTPError as error:
+            if error.code != HTTPStatus.TOO_MANY_REQUESTS or attempt == LOGIN_TRIES - 1:
+                raise
+            print("n8n limits sign-ins, waiting 10 s", flush=True)
+            wait(10)
     return n8n, n8n.call("GET", "/rest/projects/personal")["id"]
 
 

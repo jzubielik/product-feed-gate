@@ -1,0 +1,357 @@
+{
+  "id": "llmcall001",
+  "name": "llm-call",
+  "nodes": [
+    {
+      "id": "d0000000-0000-4000-8000-000000000001",
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000002",
+      "name": "Task",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        220,
+        200
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "image_check",
+                    "leftValue": "={{ $json.task }}",
+                    "rightValue": "image_check",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "image_check"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "category_check",
+                    "leftValue": "={{ $json.task }}",
+                    "rightValue": "category_check",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "category_check"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "category_suggestion",
+                    "leftValue": "={{ $json.task }}",
+                    "rightValue": "category_suggestion",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "category_suggestion"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000003",
+      "name": "Image check",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        660,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes  }) }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You compare a product image with the product text of an online shop catalogue.\nThe text defines the product: it is what the seller sells and ships. The image only illustrates it and can be wrong.\nimage_verdict: \"match\" if the image shows the product described; \"mismatch\" if it shows a different product, or the described product in a different colour.\nmismatch_type: \"different_product\" or \"different_color\" for a mismatch, null for a match.\nconfidence: from 0 to 1. reason: one sentence."
+            },
+            {
+              "type": "HumanMessagePromptTemplate",
+              "messageType": "imageBinary",
+              "binaryImageDataKey": "image"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000004",
+      "name": "Image answer",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        820,
+        160
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"image_verdict\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"match\",\n        \"mismatch\"\n      ]\n    },\n    \"mismatch_type\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"enum\": [\n        \"different_product\",\n        \"different_color\",\n        null\n      ]\n    },\n    \"confidence\": {\n      \"type\": \"number\"\n    },\n    \"reason\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"image_verdict\",\n    \"mismatch_type\",\n    \"confidence\",\n    \"reason\"\n  ]\n}"
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000005",
+      "name": "Category check",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes , category: $json.product.category, siblings: $json.siblings }) }}",
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"product_kind\": {\n      \"type\": \"string\"\n    },\n    \"parent_kind\": {\n      \"type\": \"string\"\n    },\n    \"naming_sibling\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\"\n    },\n    \"category_verdict\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"ok\",\n        \"suspicious\",\n        \"insufficient_data\"\n      ]\n    },\n    \"confidence\": {\n      \"type\": \"number\"\n    }\n  },\n  \"required\": [\n    \"product_kind\",\n    \"parent_kind\",\n    \"naming_sibling\",\n    \"reason\",\n    \"category_verdict\",\n    \"confidence\"\n  ]\n}",
+        "options": {
+          "systemPromptTemplate": "You check whether a product of an online shop catalogue was put in a wrong category by its seller.\nYou get the product's name, description, brand, the category path the seller assigned, and \"siblings\": the other categories under the same parent.\nA category is wrong in two cases only: the product is a different kind of product than the parent category holds; or one of the siblings names this product, so it belongs there instead. Material, cut, style, colour, fit and audience alone do not make a category wrong when no sibling names the product.\nMost products are in the right category. Every \"suspicious\" costs a person's time, so answer \"suspicious\" only in those two cases.\nFill the fields in this order:\nproduct_kind: the general kind of product, in one or two words, without material, cut, style, colour or brand (for example \"boots\", not \"leather hiking boots\").\nparent_kind: the general kind of products held by the category one level above the last part of the path.\nnaming_sibling: the sibling whose name is this product's own name or type (for a rain boot: \"Rain Boots\"), or null when none is.\nreason: one sentence.\ncategory_verdict: \"suspicious\" when product_kind is not of parent_kind or naming_sibling is not null; otherwise \"ok\"; \"insufficient_data\" if the text does not say what the product is.\nconfidence: from 0 to 1."
+        }
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000006",
+      "name": "Category suggestion",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        600
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes  }) }}",
+        "schemaType": "manual",
+        "inputSchema": "={{ JSON.stringify({ type: 'object', properties: { suggested_category: { type: 'string', enum: $json.categories }, reason: { type: 'string' } }, required: ['suggested_category', 'reason'] }) }}",
+        "options": {
+          "systemPromptTemplate": "You assign a product of an online shop catalogue to a category of the shop's tree.\nYou get the product's name, description, brand and attributes. The text defines the product.\nsuggested_category: the most specific category path among the allowed values that fits the product.\nreason: one sentence."
+        }
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000007",
+      "name": "Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatXAiGrok",
+      "typeVersion": 1,
+      "position": [
+        440,
+        820
+      ],
+      "parameters": {
+        "model": "grok-4.3",
+        "options": {
+          "reasoning": "none",
+          "responseFormat": "json_object",
+          "temperature": 0,
+          "timeout": 60000,
+          "maxRetries": 2
+        }
+      },
+      "credentials": {
+        "xAiApi": {
+          "id": "xaigrok001",
+          "name": "xai"
+        }
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000008",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const request = $('When called by another workflow').item.json;\nconst answer = $json;\nconst oneOf = (value, allowed) => allowed.includes(value);\nconst scored = (r) =>\n  typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 && typeof r.reason === 'string';\n\nconst VALID = {\n  image_check: (r) =>\n    oneOf(r.image_verdict, ['match', 'mismatch']) &&\n    (r.image_verdict === 'mismatch'\n      ? oneOf(r.mismatch_type, ['different_product', 'different_color'])\n      : r.mismatch_type === null) &&\n    scored(r),\n  category_check: (r) =>\n    oneOf(r.category_verdict, ['ok', 'suspicious', 'insufficient_data']) &&\n    (r.naming_sibling === null || oneOf(r.naming_sibling, request.siblings ?? [])) &&\n    scored(r),\n  category_suggestion: (r) =>\n    oneOf(r.suggested_category, request.categories ?? []) && typeof r.reason === 'string',\n};\n// The message the output parser gives when the model's answer is not the JSON asked for.\nconst UNPARSED = \"Model output doesn't fit required format\";\n\n// Raised by hand with every change of a prompt or schema in this workflow.\nconst PROMPT_VERSION = '1';\nconst call = {\n  task: request.task,\n  product: request.product,\n  run_id: request.run_id,\n  prompt_version: PROMPT_VERSION,\n  execution_id: $execution.id,\n};\nconst result = answer.output;\nif (result && typeof result === 'object' && VALID[request.task](result)) {\n  return { json: { ...call, status: 'ok', result } };\n}\nif (result !== undefined || answer.error === UNPARSED) {\n  return { json: { ...call, status: 'invalid_response', result: null, answer: result ?? answer.error } };\n}\nreturn { json: { ...call, status: 'failed', result: null, error: String(answer.error ?? 'no answer') } };"
+      }
+    }
+  ],
+  "connections": {
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Task": {
+      "main": [
+        [
+          {
+            "node": "Image check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Category check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Category suggestion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Image check",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Category check",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Category suggestion",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image answer": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Image check",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image check": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Category check": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Category suggestion": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

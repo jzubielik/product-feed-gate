@@ -1,0 +1,104 @@
+import json
+from functools import partial
+
+import pytest
+from n8n_code import EXECUTION_ID, run_node
+
+run_node = partial(run_node, "llm-call")
+
+PRODUCT = {"partner_id": "P1", "product_id": "X", "content_hash": "h"}
+IMAGE_OK = {"image_verdict": "match", "mismatch_type": None, "confidence": 0.9, "reason": "Fits."}
+CATEGORY_OK = {
+    "product_kind": "shorts",
+    "parent_kind": "shorts",
+    "naming_sibling": None,
+    "reason": "Same kind.",
+    "category_verdict": "ok",
+    "confidence": 0.9,
+}
+SIBLINGS = ["Cargo Shorts", "Denim Shorts"]
+TREE = ["Apparel > Shorts", "Apparel > Hats"]
+UNPARSED = "Model output doesn't fit required format"
+
+
+def result(task: str, answer: dict, **request) -> dict:
+    trigger = {"json": {"task": task, "product": PRODUCT, "run_id": "r1", **request}}
+    nodes = {"When called by another workflow": [trigger]}
+    return run_node("Result", nodes, [{"json": answer}])[0]["json"]
+
+
+def test_valid_answer_is_ok_and_names_its_execution():
+    call = result("image_check", {"output": IMAGE_OK})
+    assert (call["status"], call["result"]) == ("ok", IMAGE_OK)
+    assert (call["task"], call["product"], call["run_id"]) == ("image_check", PRODUCT, "r1")
+    assert call["execution_id"] == EXECUTION_ID
+    assert call["prompt_version"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {**IMAGE_OK, "image_verdict": "maybe"},
+        {**IMAGE_OK, "image_verdict": "mismatch"},
+        {**IMAGE_OK, "mismatch_type": "different_color"},
+        {**IMAGE_OK, "confidence": 2},
+        {k: v for k, v in IMAGE_OK.items() if k != "reason"},
+    ],
+)
+def test_image_answer_outside_the_schema_is_invalid(answer):
+    call = result("image_check", {"output": answer})
+    assert (call["status"], call["result"], call["answer"]) == ("invalid_response", None, answer)
+
+
+def test_mismatch_with_its_type_is_ok():
+    answer = {**IMAGE_OK, "image_verdict": "mismatch", "mismatch_type": "different_product"}
+    assert result("image_check", {"output": answer})["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [
+        (CATEGORY_OK, "ok"),
+        ({**CATEGORY_OK, "category_verdict": "suspicious", "naming_sibling": "Cargo Shorts"}, "ok"),
+        ({**CATEGORY_OK, "naming_sibling": "Linen Shorts"}, "invalid_response"),
+        ({**CATEGORY_OK, "category_verdict": "wrong"}, "invalid_response"),
+    ],
+)
+def test_category_answer_may_only_name_a_given_sibling(answer, status):
+    assert result("category_check", {"output": answer}, siblings=SIBLINGS)["status"] == status
+
+
+@pytest.mark.parametrize(
+    ("path", "status"), [("Apparel > Shorts", "ok"), ("Toys > Dolls", "invalid_response")]
+)
+def test_suggestion_must_come_from_the_tree(path, status):
+    answer = {"output": {"suggested_category": path, "reason": "Shorts."}}
+    assert result("category_suggestion", answer, categories=TREE)["status"] == status
+
+
+def test_unparsed_answer_is_invalid():
+    call = result("image_check", {"error": UNPARSED})
+    assert (call["status"], call["answer"]) == ("invalid_response", UNPARSED)
+
+
+@pytest.mark.parametrize(
+    "answer", [{"error": "Bad request - please check your parameters"}, {"error": "timeout"}, {}]
+)
+def test_failed_call_keeps_the_error(answer):
+    call = result("image_check", answer)
+    assert (call["status"], call["result"]) == ("failed", None)
+    assert call["error"] == answer.get("error", "no answer")
+
+
+def test_model_settings():
+    from n8n_code import WORKFLOWS
+
+    nodes = {n["name"]: n for n in json.loads((WORKFLOWS / "llm-call.json").read_text())["nodes"]}
+    options = nodes["Model"]["parameters"]["options"]
+    assert (options["reasoning"], options["responseFormat"], options["temperature"]) == (
+        "none",
+        "json_object",
+        0,
+    )
+    for name in ("Image check", "Category check", "Category suggestion"):
+        assert nodes[name]["onError"] == "continueErrorOutput"
