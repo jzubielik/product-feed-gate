@@ -52,6 +52,8 @@ TABLES = {
         "prompt_version",
         "execution_id",
         "created_at",
+        "answer",
+        "duration_ms:number",
     ],
     "runs": [
         "run_id",

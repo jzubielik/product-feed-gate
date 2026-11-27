@@ -3,7 +3,7 @@ export
 
 SET ?= demo
 
-.PHONY: up down logs reset reset-state fetch categories data corrections intake partner-lists digest
+.PHONY: up down logs reset reset-state fetch categories data corrections intake partner-lists digest scenario
 
 up:
 	@test -f .env || { echo "copy .env.example to .env and fill it in"; exit 1; }
@@ -53,5 +53,11 @@ partner-lists:
 digest:
 	curl -sf -X POST http://localhost:$${N8N_PORT:-5678}/webhook/daily-digest
 	@echo "digest sent, see http://localhost:$${MAILPIT_PORT:-8025}"
+
+# The demo story from empty tables. After each step the tables are compared with the outcome
+# in data/scenario and saved to out/scenario.
+scenario:
+	$(MAKE) data reset-state intake
+	uv run python -m product_feed_gate.scenario data/scenario/first-intake.json
 
 include ci.mk

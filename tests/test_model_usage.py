@@ -1,3 +1,4 @@
+import json
 from functools import partial
 
 import pytest
@@ -19,6 +20,7 @@ CALL = {
 def model_run(prompt: int, completion: int, model: str = "grok-4.3") -> dict:
     usage = {"promptTokens": prompt, "completionTokens": completion}
     return {
+        "executionTime": 1500,
         "data": {"ai_languageModel": [[{"json": {"tokenUsage": usage}}]]},
         "metadata": {"tracing": {"gen_ai.request.model": model}},
     }
@@ -51,9 +53,29 @@ def test_description_is_recorded_with_the_kind_it_saw():
     assert (row["task"], row["verdict"]) == ("image_description", "swim briefs")
 
 
+def test_whole_answer_is_kept_also_when_nothing_was_found():
+    answer = {"category_verdict": "ok", "reason": "Same kind.", "confidence": 0.9}
+    row = usage([model_run(100, 10)], {**CALL, "result": answer})
+    assert json.loads(row["answer"]) == answer
+    assert row["duration_ms"] == 1500
+
+
+@pytest.mark.parametrize(
+    ("fields", "kept"),
+    [
+        ({"status": "invalid_response", "result": None, "answer": "{"}, "{"),
+        ({"status": "failed", "result": None, "error": "timeout"}, "timeout"),
+        ({"status": "failed", "result": None}, None),
+    ],
+)
+def test_call_without_a_result_keeps_what_came_back(fields, kept):
+    assert json.loads(usage([], {**CALL, **fields})["answer"]) == kept
+
+
 def test_several_model_runs_are_summed():
     row = usage([model_run(100, 10), model_run(200, 20)])
     assert (row["input_tokens"], row["output_tokens"]) == (300, 30)
+    assert row["duration_ms"] == 3000
 
 
 def test_unknown_model_has_no_cost():
