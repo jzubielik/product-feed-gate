@@ -47,8 +47,16 @@
     }
   ],
   "mails": [
-    {"to": "catalogue@partner-a.example", "attachments": 1},
-    {"to": "catalogue@partner-b.example", "attachments": 1}
+    {
+      "to": "catalogue@partner-a.example",
+      "subject": "2 products need corrections",
+      "attachments": 1
+    },
+    {
+      "to": "catalogue@partner-b.example",
+      "subject": "1 product needs corrections",
+      "attachments": 1
+    }
   ],
   "run": {
     "pulled": 5,

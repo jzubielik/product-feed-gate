@@ -166,13 +166,13 @@ def test_decision_made_twice_is_one_event_too_many():
     ]
 
 
-def mail(to: str, attachments: int = 1) -> dict:
-    return {"to": [to], "subject": "List", "attachments": attachments, "created": ""}
+def mail(to: str, attachments: int = 1, subject: str = "List") -> dict:
+    return {"to": [to], "subject": subject, "attachments": attachments, "created": ""}
 
 
 LISTS = [
-    {"to": "a@partner.example", "attachments": 1},
-    {"to": "b@partner.example", "attachments": 1},
+    {"to": "a@partner.example", "subject": "List", "attachments": 1},
+    {"to": "b@partner.example", "subject": "List", "attachments": 1},
 ]
 
 
@@ -184,16 +184,24 @@ def test_expected_mails_were_sent():
 def test_missing_unexpected_and_bare_mails_are_differences():
     mails = [mail("a@partner.example", attachments=0), mail("manager@shop.example", 0)]
     assert sorted(scenario.mail_differences(LISTS, mails)) == [
-        "a@partner.example: e-mail with 0 attachments not expected",
-        "a@partner.example: e-mail with 1 attachments not sent",
-        "b@partner.example: e-mail with 1 attachments not sent",
-        "manager@shop.example: e-mail with 0 attachments not expected",
+        'a@partner.example: e-mail "List" with 0 attachments not expected',
+        'a@partner.example: e-mail "List" with 1 attachments not sent',
+        'b@partner.example: e-mail "List" with 1 attachments not sent',
+        'manager@shop.example: e-mail "List" with 0 attachments not expected',
+    ]
+
+
+def test_mail_with_another_subject_is_not_the_expected_one():
+    mails = [mail("a@partner.example"), mail("b@partner.example", subject="Other")]
+    assert sorted(scenario.mail_differences(LISTS, mails)) == [
+        'b@partner.example: e-mail "List" with 1 attachments not sent',
+        'b@partner.example: e-mail "Other" with 1 attachments not expected',
     ]
 
 
 def test_step_without_mails_expects_none():
     assert scenario.mail_differences([], [mail("a@partner.example")]) == [
-        "a@partner.example: e-mail with 1 attachments not expected"
+        'a@partner.example: e-mail "List" with 1 attachments not expected'
     ]
 
 
@@ -228,6 +236,67 @@ def test_latest_snapshot_of_a_step_is_read(tmp_path):
     assert scenario.latest_snapshot(tmp_path, "3-partner-lists") == {"step": "new"}
     with pytest.raises(SystemExit, match="no snapshot of 5-undo"):
         scenario.latest_snapshot(tmp_path, "5-undo")
+
+
+def test_execution_data_is_read_back_from_its_flat_form():
+    flat = [
+        {"resultData": "1"},
+        {"runData": "2", "count": 3},
+        ["4", "4"],
+        "unused",
+        {"name": "5"},
+        "x",
+    ]
+    data = scenario.unflatted(flat)
+    assert data == {"resultData": {"runData": [{"name": "x"}, {"name": "x"}], "count": 3}}
+
+
+class FakeN8n:
+    """Answers the calls that run the KPI page's nodes, and records them."""
+
+    def __init__(self, status: str = "success"):
+        self.calls = []
+        figures = {"current": {"pulls": 2}}
+        run = [{"data": {"main": [[{"json": figures}]]}}]
+        self.execution = {"finished": status == "success", "status": status, "data": json.dumps(
+            [{"resultData": "1"}, {"runData": "2"}, {"Numbers": "3"}, ["4"], {"data": "5"},
+             {"main": "6"}, ["7"], ["8"], {"json": "9"}, {"current": "10"}, {"pulls": 2}]
+        )}  # fmt: skip
+        assert scenario.unflatted(json.loads(self.execution["data"]))["resultData"]["runData"] == {
+            "Numbers": run
+        }
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        self.calls.append((method, path, body))
+        if path == "/rest/workflows":
+            return {"id": "w1", **body}
+        if path.endswith("/run"):
+            return {"executionId": "e1"}
+        return self.execution if path.startswith("/rest/executions/") else {}
+
+
+def test_kpi_figures_come_from_the_pages_nodes_without_the_web_page():
+    n8n = FakeN8n()
+    assert scenario.kpi_figures(n8n, "p1", wait=lambda _: None) == {"current": {"pulls": 2}}
+    created = n8n.calls[0][2]
+    names = [node["name"] for node in created["nodes"]]
+    assert names[0] == "Start" and "Numbers" in names and "Settings" in names
+    assert not {"KPI page", "Build page", "Respond"} & set(names)
+    assert created["connections"]["Start"]["main"][0][0]["node"] == "Settings"
+    assert "Numbers" not in created["connections"]
+    assert [(method, path) for method, path, _ in n8n.calls[-2:]] == [
+        ("POST", "/rest/workflows/w1/archive"),
+        ("DELETE", "/rest/workflows/w1"),
+    ]
+
+
+def test_kpi_figures_that_differ_are_named():
+    figures = {"current": {"pulls": 2, "sent": 3}, "previous": {"pulls": 9}}
+    assert scenario.kpi_differences({"pulls": 2, "sent": 3}, figures) == []
+    assert scenario.kpi_differences({"pulls": 1, "waived": 0}, figures) == [
+        "KPI pulls: expected 1, got 2",
+        "KPI waived: expected 0, got None",
+    ]
 
 
 def test_snapshot_keeps_the_tables_the_differences_and_the_answer_key(tmp_path, monkeypatch):

@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -30,6 +31,9 @@ SAME_FINDING = ("partner_id", "product_id", "type")
 # Who writes events besides people.
 WORKFLOWS = ("rules", "model", "intake", "partner-lists")
 REVIEWER_EVENT = ("partner_id", "product_id", "finding", "event")
+KPI_PAGE = Path("workflows/kpi-page.json")
+# The nodes of the KPI page that receive the request and answer it with HTML.
+NOT_FIGURES = ("KPI page", "Build page", "Respond")
 
 # Sends one decision on a finding, by its row id, and returns the HTTP status.
 Post = Callable[[str, str], int]
@@ -111,14 +115,16 @@ def mails_since(start: datetime) -> list[dict]:
 
 def mail_differences(expected: list[dict], mails: list[dict]) -> list[str]:
     """E-mails of the step that were not expected, and expected ones that were not sent."""
-    sent = Counter((to, m["attachments"]) for m in mails for to in m["to"])
-    wanted = Counter((m["to"], m["attachments"]) for m in expected)
+    sent = Counter((to, m["subject"], m["attachments"]) for m in mails for to in m["to"])
+    wanted = Counter((m["to"], m["subject"], m["attachments"]) for m in expected)
+
+    def named(mail: tuple) -> str:
+        to, subject, attachments = mail
+        return f'{to}: e-mail "{subject}" with {attachments} attachments'
+
     return [
-        *(f"{to}: e-mail with {n} attachments not sent" for to, n in (wanted - sent).elements()),
-        *(
-            f"{to}: e-mail with {n} attachments not expected"
-            for to, n in (sent - wanted).elements()
-        ),
+        *(f"{named(mail)} not sent" for mail in (wanted - sent).elements()),
+        *(f"{named(mail)} not expected" for mail in (sent - wanted).elements()),
     ]
 
 
@@ -200,6 +206,85 @@ def latest_snapshot(folder: Path, step: str) -> dict:
     return json.loads(saved[-1].read_text())
 
 
+def unflatted(values: list):
+    """Reads the format n8n stores execution data in: a list whose strings point at its items."""
+    seen: dict[int, object] = {}
+
+    def at(index: int):
+        if index in seen:
+            return seen[index]
+        value = values[index]
+        if isinstance(value, list):
+            seen[index] = items = []
+            items.extend(at(int(v)) if isinstance(v, str) else v for v in value)
+            return items
+        if isinstance(value, dict):
+            seen[index] = fields = {}
+            fields.update((k, at(int(v)) if isinstance(v, str) else v) for k, v in value.items())
+            return fields
+        seen[index] = value
+        return value
+
+    return at(0)
+
+
+def kpi_figures(n8n: n8n_setup.N8n, project_id: str, wait=time.sleep) -> dict:
+    """The figures of the KPI page, from its own nodes run without the web page around them."""
+    page = json.loads(KPI_PAGE.read_text())
+    start = {
+        "id": "start",
+        "name": "Start",
+        "type": "n8n-nodes-base.manualTrigger",
+        "typeVersion": 1,
+        "position": [-220, 0],
+        "parameters": {},
+    }
+    workflow = n8n.call(
+        "POST",
+        "/rest/workflows",
+        {
+            "name": "scenario-kpi-figures",
+            "nodes": [start, *(n for n in page["nodes"] if n["name"] not in NOT_FIGURES)],
+            "connections": {
+                "Start": {"main": [[{"node": "Settings", "type": "main", "index": 0}]]},
+                **{
+                    k: v
+                    for k, v in page["connections"].items()
+                    if k not in (*NOT_FIGURES, "Numbers")
+                },
+            },
+            "settings": {"executionOrder": "v1"},
+            "projectId": project_id,
+        },
+    )
+    try:
+        run = n8n.call(
+            "POST",
+            f"/rest/workflows/{workflow['id']}/run",
+            {"workflowData": workflow, "triggerToStartFrom": {"name": "Start"}},
+        )
+        for _ in range(60):
+            execution = n8n.call("GET", f"/rest/executions/{run['executionId']}")
+            if execution.get("finished") or execution.get("status") in ("error", "crashed"):
+                break
+            wait(1)
+        nodes = unflatted(json.loads(execution["data"]))["resultData"]["runData"]
+        return nodes["Numbers"][0]["data"]["main"][0][0]["json"]
+    finally:
+        n8n.call("POST", f"/rest/workflows/{workflow['id']}/archive")
+        n8n.call("DELETE", f"/rest/workflows/{workflow['id']}")
+
+
+def kpi_differences(expected: dict, figures: dict) -> list[str]:
+    """Figures of the period shown that are not the expected ones."""
+    current = figures["current"]
+    return [
+        f"KPI {name}: expected {want}, got {current.get(name)}"
+        for name, want in expected.items()
+        if current.get(name) != want
+    ]
+
+
 def git(*args: str) -> str:
     return subprocess.run(
         ["git", *args], capture_output=True, text=True, check=True
@@ -258,10 +343,14 @@ def play(step: Path, n8n: n8n_setup.N8n, project_id: str, save: Path, answer_key
     if earlier := expected.get("sent_as_in"):
         sent = latest_snapshot(save, earlier)["tables"]["findings"]
         differences += sending_differences(sent, tables["findings"])
+    kept = {**tables, "mails": mails}
+    if "kpi" in expected:
+        kept["kpi"] = kpi_figures(n8n, project_id)
+        differences += kpi_differences(expected["kpi"], kept["kpi"])
     now = datetime.now(UTC)
     saved = save / f"{now:%Y%m%dT%H%M%SZ}-{step.stem}.json"
     saved.parent.mkdir(parents=True, exist_ok=True)
-    content = snapshot(step.stem, {**tables, "mails": mails}, differences, answer_key, now)
+    content = snapshot(step.stem, kept, differences, answer_key, now)
     saved.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n")
     print(f"tables saved to {saved}")
     for difference in differences:

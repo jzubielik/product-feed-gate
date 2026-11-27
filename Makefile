@@ -64,6 +64,8 @@ scenario:
 		data/scenario/3-partner-lists.json \
 		data/scenario/4-publish-as-it-is.json \
 		data/scenario/5-undo.json \
-		data/scenario/6-corrections.json
+		data/scenario/6-corrections.json \
+		data/scenario/7-digest.json \
+		data/scenario/8-kpi.json
 
 include ci.mk
