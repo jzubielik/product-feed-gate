@@ -55,13 +55,30 @@ PRODUCTS = [
 ]
 
 
-def decide(body: dict, headers=None) -> dict:
+def event(product_id: str, name: str, at: str, actor: str = "anna", **changes) -> dict:
+    return {
+        "id": at,
+        "entity": "finding",
+        "partner_id": "P1",
+        "product_id": product_id,
+        "content_hash": "h",
+        "finding": "image_mismatch",
+        "event": name,
+        "actor": actor,
+        "at": at,
+        **changes,
+    }
+
+
+def decide(body: dict, headers=None, events=()) -> dict:
     request = {"body": body, "headers": {"authorization": AUTH} if headers is None else headers}
     nodes = {
         "Review decision": [{"json": request}],
         "Read findings": [{"json": f} for f in FINDINGS],
         "Read categories": [{"json": {"path": p}} for p in TREE],
         "Read products": [{"json": p} for p in PRODUCTS],
+        # A read that found nothing still passes one empty item on.
+        "Read events": [{"json": e} for e in events] or [{"json": {}}],
     }
     return run_node("Decide", nodes, [])[0]["json"]
 
@@ -260,6 +277,66 @@ def test_undoing_a_waiver_gives_the_finding_back_to_the_partner():
         "s",
     )
     assert result["product"]["status"] == "held"
+
+
+def undone(finding_id: str, events: list) -> tuple:
+    [update] = decide({"finding": finding_id, "decision": "undo"}, events=events)["updates"]
+    return update["state"], update["decided_by"], update["decided_at"]
+
+
+def test_undoing_a_waiver_keeps_the_holding_before_it():
+    history = [
+        event("L", "created", "t1", "model"),
+        event("L", "confirmed", "t2", "ben"),
+        event("L", "sent_to_partner", "t3", "partner-lists"),
+        event("L", "waived", "t4"),
+    ]
+    assert undone("17", history) == ("sent_to_partner", "ben", "t2")
+
+
+def test_undoing_a_drop_goes_back_to_the_holding_not_to_the_queue():
+    history = [event("H", "confirmed", "t2", "ben"), event("H", "dismissed", "t3")]
+    assert undone("11", history) == ("confirmed", "ben", "t2")
+
+
+def test_undoing_a_suspicion_published_from_the_queue_puts_it_back_there():
+    assert undone("11", [event("H", "dismissed", "t3")]) == ("needs_review", "", "")
+
+
+@pytest.mark.parametrize(
+    "history",
+    [
+        # Held, sent back to review, then published: the holding no longer stood.
+        [
+            event("H", "confirmed", "t1"),
+            event("H", "returned_to_review", "t2"),
+            event("H", "dismissed", "t3"),
+        ],
+        # Published, undone, then published again.
+        [
+            event("H", "dismissed", "t1"),
+            event("H", "decision_undone", "t2"),
+            event("H", "dismissed", "t3"),
+        ],
+        # Holdings of another version, another finding, another product and another partner.
+        [
+            event("H", "confirmed", "t1", content_hash="old"),
+            event("H", "confirmed", "t1", finding="ean_invalid"),
+            event("A", "confirmed", "t1"),
+            event("H", "confirmed", "t1", partner_id="P2"),
+            event("H", "dismissed", "t3"),
+        ],
+        # What a workflow did to the finding is not a reviewer's decision.
+        [event("H", "confirmed", "t1", "rules"), event("H", "dismissed", "t3")],
+    ],
+)
+def test_only_a_holding_that_still_stands_comes_back(history):
+    assert undone("11", history) == ("needs_review", "", "")
+
+
+def test_events_are_read_in_the_order_they_happened():
+    history = [event("H", "dismissed", "t3"), event("H", "confirmed", "t2", "ben")]
+    assert undone("11", history) == ("confirmed", "ben", "t2")
 
 
 def test_a_finding_with_the_partner_keeps_the_product_held():

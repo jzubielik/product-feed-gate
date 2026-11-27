@@ -94,6 +94,9 @@ EVENTS = [
     event("2026-11-26T08:00:00Z", "created", "9", "field_missing:description", actor="rules"),
     event("2026-11-26T08:00:00Z", "created", "10", "field_missing:brand", actor="rules"),
     event("2026-11-26T08:00:00Z", "held", "9", actor="rules"),
+    event("2026-11-27T08:00:00Z", "confirmed", "3", "image_mismatch"),
+    event("2026-11-26T12:00:00Z", "dismissed", "4", "ean_invalid"),
+    event("2026-11-15T09:00:00Z", "dismissed", "6", "image_mismatch"),
 ]
 CALLS = [
     call("1", "image_text_match", "1", 0.002, "2026-11-26T08:00:00Z"),
@@ -140,13 +143,80 @@ def test_time_not_needed_is_accepted_products_times_the_assumed_minutes():
 
 
 def test_decisions_are_what_people_decided_not_what_workflows_did():
-    assert numbers()["current"]["decisions"] == 3
+    assert numbers()["current"]["decisions"] == 5
 
 
 def test_dropped_suspicions_count_only_the_models_findings_decided_in_the_period():
     now = numbers()["current"]
     assert (now["suspicions_decided"], now["suspicions_dropped"]) == (3, 1)
     assert now["dropped_share"] == pytest.approx(1 / 3)
+
+
+DAY = "2026-11-26T"
+SUSPICION = finding("1", "image_mismatch", "needs_review", DAY + "08:00:00Z")
+
+
+def story(*steps: tuple[str, str]) -> dict:
+    """Figures after a reviewer's actions on one suspicion, each as (hour, event)."""
+    events = [event(f"{DAY}{hour}:00:00Z", name, "1", "image_mismatch") for hour, name in steps]
+    return numbers(findings=[SUSPICION], events=events, runs=[], calls=[])["current"]
+
+
+def verdict(now: dict) -> tuple:
+    return now["suspicions_decided"], now["suspicions_dropped"], now["waived"]
+
+
+@pytest.mark.parametrize(
+    ("steps", "decided_dropped_waived", "hours_to_decision"),
+    [
+        ([("10", "confirmed")], (1, 0, 0), 2),
+        ([("10", "dismissed")], (1, 1, 0), 2),
+        # Held, then not sent after all: the reviewer changed the verdict.
+        ([("10", "confirmed"), ("11", "dismissed")], (1, 1, 0), 3),
+        # The drop was undone, so the holding stands again.
+        ([("10", "confirmed"), ("11", "dismissed"), ("12", "decision_undone")], (1, 0, 0), 2),
+        ([("10", "dismissed"), ("11", "decision_undone")], (0, 0, 0), None),
+        ([("10", "confirmed"), ("11", "returned_to_review")], (0, 0, 0), None),
+        # Publishing despite a sent finding is no verdict on the suspicion.
+        ([("10", "confirmed"), ("11", "waived")], (1, 0, 1), 2),
+        ([("10", "confirmed"), ("11", "waived"), ("12", "decision_undone")], (1, 0, 0), 2),
+        # The decision taken back was made before the events that were read.
+        ([("10", "decision_undone")], (0, 0, 0), None),
+        ([("10", "returned_to_review"), ("11", "confirmed")], (1, 0, 0), 3),
+    ],
+)
+def test_verdict_on_a_suspicion_is_the_last_decision_that_stands(
+    steps, decided_dropped_waived, hours_to_decision
+):
+    now = story(*steps)
+    assert verdict(now) == decided_dropped_waived
+    assert now["to_decision_median_ms"] == (hours_to_decision and hours_to_decision * HOUR)
+
+
+def test_decisions_count_the_ones_undone_later_and_not_the_undoing():
+    now = story(("10", "confirmed"), ("11", "waived"), ("12", "decision_undone"))
+    assert now["decisions"] == 2
+
+
+def test_verdict_counts_in_the_period_it_was_given_in():
+    events = [event("2026-11-15T09:00:00Z", "confirmed", "1", "image_mismatch")]
+    result = numbers(findings=[SUSPICION], events=events, runs=[], calls=[])
+    assert (result["current"]["suspicions_decided"], result["previous"]["suspicions_decided"]) == (
+        0,
+        1,
+    )
+
+
+def test_decision_on_a_finding_of_another_version_is_its_own():
+    events = [
+        event(DAY + "10:00:00Z", "dismissed", "1", "image_mismatch"),
+        {
+            **event(DAY + "11:00:00Z", "decision_undone", "1", "image_mismatch"),
+            "content_hash": "v2",
+        },
+    ]
+    now = numbers(findings=[SUSPICION], events=events, runs=[], calls=[])["current"]
+    assert verdict(now) == (1, 1, 0)
 
 
 def test_time_to_decision_is_the_median_with_the_longest_beside_it():
@@ -181,11 +251,34 @@ def test_previous_period_has_its_own_figures():
 
 
 def test_findings_are_counted_by_type_with_missing_fields_as_one():
-    assert numbers()["defects"] == [
-        {"type": "field_missing", "source": "rule", "count": 2},
-        {"type": "image_mismatch", "source": "model", "count": 2},
-        {"type": "category_suspicious", "source": "model", "count": 1},
+    assert [(d["type"], d["source"], d["count"]) for d in numbers()["defects"]] == [
+        ("field_missing", "rule", 2),
+        ("image_mismatch", "model", 2),
+        ("category_suspicious", "model", 1),
+        ("ean_invalid", "rule", 0),
     ]
+
+
+def test_findings_reviewers_overruled_are_counted_by_type():
+    overruled = {d["type"]: (d["dropped"], d["published"]) for d in numbers()["defects"]}
+    assert overruled == {
+        "field_missing": (0, 0),
+        # Published despite the finding the partner has.
+        "image_mismatch": (0, 1),
+        "category_suspicious": (1, 0),
+        # A rule's finding found before these days and dropped in them.
+        "ean_invalid": (1, 0),
+    }
+
+
+def test_overruling_that_was_undone_is_not_counted():
+    events = [
+        event(DAY + "08:00:00Z", "created", "1", "image_mismatch", actor="model"),
+        event(DAY + "10:00:00Z", "dismissed", "1", "image_mismatch"),
+        event(DAY + "11:00:00Z", "decision_undone", "1", "image_mismatch"),
+    ]
+    [row] = numbers(findings=[SUSPICION], events=events, runs=[], calls=[])["defects"]
+    assert (row["count"], row["dropped"], row["published"]) == (1, 0, 0)
 
 
 def test_each_check_and_version_has_its_cost_and_its_suspicions():
@@ -264,6 +357,14 @@ def test_page_names_findings_and_checks_in_plain_words():
     html = page()
     assert 'Missing field<span class="src">rule</span>' in html
     assert "<td>Image against text</td><td>1</td><td>2</td><td>0%</td><td>$2.00</td>" in html
+
+
+def test_page_says_what_reviewers_overruled_only_where_they_did():
+    html = page()
+    assert '<span class="src">model</span><small class="over">1 dropped</small></span>' in html
+    assert '<small class="over">1 published anyway</small>' in html
+    assert 'Missing field<span class="src">rule</span></span>' in html
+    assert "a day, undone ones included" in html
 
 
 def test_page_escapes_what_the_tables_hold():

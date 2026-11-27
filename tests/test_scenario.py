@@ -205,6 +205,17 @@ def test_step_without_mails_expects_none():
     ]
 
 
+def test_finding_held_by_a_reviewer_must_name_them():
+    want = [{"partner_id": "P1", "product_id": "B", "type": "image_mismatch"}]
+    named = [{**finding(1, "B", "sent_to_partner"), "created_at": "t1", "decided_by": "anna"}]
+    cleared = [{**named[0], "decided_by": ""}]
+    assert scenario.holder_differences(want, named) == []
+    assert scenario.holder_differences(want, cleared) == [
+        "P1 B: image_mismatch does not name the reviewer who held it"
+    ]
+    assert scenario.holder_differences(want, []) == scenario.holder_differences(want, cleared)
+
+
 def sent(row_id: int, state: str, updated_at: str = "2026-11-27T07:00:00Z") -> dict:
     return {**finding(row_id, "B", state), "updated_at": updated_at}
 

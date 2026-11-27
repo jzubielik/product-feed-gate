@@ -114,6 +114,9 @@
     "suspicions_dropped": 0,
     "corrections": 2,
     "still_wrong": 1,
-    "sent": 3
+    "sent": 3,
+    "decisions": 3,
+    "suspicions_decided": 2,
+    "waived": 0
   }
 }

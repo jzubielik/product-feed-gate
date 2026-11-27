@@ -184,6 +184,19 @@ def run_differences(expected: dict, runs: list[dict]) -> list[str]:
     return differences
 
 
+def holder_differences(expected: list[dict], findings: list[dict]) -> list[str]:
+    """Findings that should name the reviewer who held them and do not."""
+    differences = []
+    for want in expected:
+        matching = [f for f in findings if all(f[k] == want[k] for k in SAME_FINDING)]
+        if not matching or not max(matching, key=lambda f: f["created_at"])["decided_by"]:
+            differences.append(
+                f"{want['partner_id']} {want['product_id']}: {want['type']} "
+                "does not name the reviewer who held it"
+            )
+    return differences
+
+
 def sending_differences(then: list[dict], now: list[dict]) -> list[str]:
     """Findings the partner already had whose time of sending is not what it was."""
     with_partner = ("sent_to_partner", "waived")
@@ -339,6 +352,7 @@ def play(step: Path, n8n: n8n_setup.N8n, project_id: str, save: Path, answer_key
         *run_differences(expected["run"], tables["runs"]),
         *event_differences(expected.get("reviewer_events", []), tables["events"]),
         *mail_differences(expected.get("mails", []), mails),
+        *holder_differences(expected.get("held_by_a_reviewer", []), tables["findings"]),
     ]
     if earlier := expected.get("sent_as_in"):
         sent = latest_snapshot(save, earlier)["tables"]["findings"]

@@ -98,6 +98,13 @@
     }
   ],
   "sent_as_in": "3-partner-lists",
+  "held_by_a_reviewer": [
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "type": "image_mismatch"
+    }
+  ],
   "run": {
     "pulled": 5,
     "unchanged": 0,
