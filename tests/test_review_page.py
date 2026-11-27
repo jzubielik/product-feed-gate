@@ -566,3 +566,7 @@ def test_findings_to_send_are_paged_with_the_partners_whole_count():
     assert zone.count('<div class="row pic">') == 10
     assert "<p>30 findings · p1@example.com</p>" in zone
     assert "<span>21–30 of 30</span>" in zone
+
+
+def test_page_links_to_the_numbers():
+    assert '<a href="/webhook/kpi">The checks in numbers</a>' in page([{"json": {}}])
