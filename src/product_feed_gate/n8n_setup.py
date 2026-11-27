@@ -19,7 +19,6 @@ TABLES = {
         "content",
         "status",
         "checked_at",
-        "decided_by",
     ],
     "findings": [
         "partner_id",

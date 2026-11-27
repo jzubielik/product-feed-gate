@@ -105,8 +105,8 @@ def test_items_without_a_finding_pass_through():
     assert describe("Describe", {}, [{"json": {}}]) == [{"json": {}}]
 
 
-def webhook(partner: str | None = None) -> list:
-    return [{"json": {"query": {"partner": partner} if partner else {}}}]
+def webhook(partner: str | None = None, **pages) -> list:
+    return [{"json": {"query": {**({"partner": partner} if partner else {}), **pages}}}]
 
 
 def test_open_findings_keep_states_to_show_and_the_partner():
@@ -115,9 +115,10 @@ def test_open_findings_keep_states_to_show_and_the_partner():
         finding("B", "field_missing:description", "confirmed", "rule"),
         finding("C", "category_suspicious", "dismissed"),
         finding("D", "ean_invalid", "confirmed", "rule", partner_id="P2"),
+        finding("E", "image_mismatch", "sent_to_partner"),
     ]
     nodes = {"Review page": webhook("P1"), "Read findings": [{"json": r} for r in rows]}
-    assert [f["json"]["product_id"] for f in review("Open findings", nodes, [])] == ["A", "B"]
+    assert [f["json"]["product_id"] for f in review("Open findings", nodes, [])] == ["A", "B", "E"]
 
 
 def product(product_id: str, status: str = "held", partner_id: str = "P1") -> dict:
@@ -139,7 +140,7 @@ def test_cards_group_findings_and_put_the_longest_waiting_first():
         finding("B", "category_suspicious", "needs_review", created_at="2026-01-03"),
         finding("C", "image_mismatch", "needs_review", created_at="2026-01-02"),
     ]
-    nodes = {"Read products": [product("A"), product("B"), product("C")]}
+    nodes = {"Review page": webhook(), "Read products": [product("A"), product("B"), product("C")]}
     cards = review("Cards", nodes, [{"json": f} for f in items])
     assert [c["json"]["product_id"] for c in cards] == ["C", "B", "A"]
     assert len(cards[1]["json"]["findings"]) == 2
@@ -152,7 +153,10 @@ def test_cards_keep_products_of_two_partners_apart():
         finding("A", "image_mismatch", "needs_review"),
         finding("A", "image_mismatch", "needs_review", partner_id="P2"),
     ]
-    nodes = {"Read products": [product("A"), product("A", partner_id="P2")]}
+    nodes = {
+        "Review page": webhook(),
+        "Read products": [product("A"), product("A", partner_id="P2")],
+    }
     cards = review("Cards", nodes, [{"json": f} for f in items])
     assert [(c["json"]["partner_id"], len(c["json"]["findings"])) for c in cards] == [
         ("P1", 1),
@@ -165,29 +169,35 @@ def test_cards_leave_out_products_no_longer_held():
         finding("A", "image_mismatch", "confirmed"),
         finding("B", "image_mismatch", "confirmed"),
     ]
-    nodes = {"Read products": [product("A", "accepted"), product("B")]}
+    nodes = {"Review page": webhook(), "Read products": [product("A", "accepted"), product("B")]}
     cards = review("Cards", nodes, [{"json": f} for f in items])
     assert [c["json"]["product_id"] for c in cards] == ["B"]
 
 
 def test_cards_skip_the_empty_item():
-    assert review("Cards", {"Read products": []}, [{"json": {}}]) == []
+    assert review("Cards", {"Review page": webhook(), "Read products": []}, [{"json": {}}]) == []
 
 
 TREE = ["Apparel > Shorts", "Apparel > Shorts > Cargo Shorts", "Apparel > Outerwear > Snow Pants"]
 PARTNERS = [{"partner_id": "P1", "email": "p1@example.com"}, {"partner_id": "P2", "email": ""}]
 
 
-def page(cards, images=None, partner: str | None = None, rows=None, products=None) -> str:
-    findings = (
-        rows if rows is not None else [f for c in cards for f in c["json"].get("findings", [])]
-    )
+def page(cards, images=None, partner: str | None = None, rows=None, products=None, **pages) -> str:
+    """The page for these products and their findings, laid out by the Cards node."""
+    held = [c["json"] for c in cards if c["json"]]
+    on_cards = [f for c in held for f in c["findings"]]
+    findings = rows if rows is not None else on_cards
+    rows_of_held = [
+        {"json": {**c, "status": "held", "content": json.dumps(c["content"])}} for c in held
+    ]
+    laid_out = {"Review page": webhook(partner, **pages), "Read products": rows_of_held}
+    cards = review("Cards", laid_out, [{"json": f} for f in on_cards])
     nodes = {
-        "Review page": webhook(partner),
+        "Review page": webhook(partner, **pages),
         "Read findings": [{"json": f} for f in findings],
         "Read categories": [{"json": {"path": p}} for p in TREE],
         "Read partners": [{"json": p} for p in PARTNERS],
-        "Read products": products or [],
+        "Read published products": products or [],
         "Cards": cards,
     }
     return review("Build page", nodes, images or [{} for _ in cards])[0]["json"]["html"]
@@ -294,6 +304,7 @@ def test_figures_show_the_queue():
         ("1", "suspicion to decide"),
         ("–", "oldest one waiting"),
         ("1", "finding to send, to 1 partner"),
+        ("0", "findings waiting for a partner's correction"),
     ]
 
 
@@ -322,6 +333,45 @@ def test_findings_to_send_are_listed_by_partner_with_the_address():
     assert '<span class="src">rule</span>' in html
     assert '<span class="src">held by anna</span>' in html
     assert "Nothing to decide." in html
+
+
+def test_findings_to_send_show_the_product_image():
+    by_rule = with_text(finding("A", "ean_invalid", "confirmed", "rule", id=11))
+    html = page([card("A", by_rule)], [{"json": {}, "binary": JPEG}])
+    assert '<div class="row pic"><img class="thumb" src="data:image/jpeg;base64,' in html
+
+
+def sent(product_id: str, at: str, **fields) -> dict:
+    return with_text(
+        finding(product_id, "image_mismatch", "sent_to_partner", updated_at=at, **fields)
+    )
+
+
+def test_findings_with_the_partner_are_listed_longest_waiting_first():
+    cards = [
+        card("A", sent("A", "2020-01-03T00:00:00Z", id=21)),
+        card("B", sent("B", "2020-01-01T00:00:00Z", id=22, partner_id="P2"), partner_id="P2"),
+        card("C", sent("C", "2020-01-02T00:00:00Z", id=23)),
+    ]
+    html = page(cards, [{"json": {}, "binary": JPEG}, {}, {}])
+    zone = html.split("Waiting for the partner's correction</h2>")[1].split("<section>")[0]
+    assert re.findall(r"<h3>([^<]+)</h3><p>(\d) findings?", zone) == [("P2", "1"), ("P1", "2")]
+    assert re.findall(r'<div class="name">([^<]+)<small>', zone) == ["B", "C", "A"]
+    assert zone.count('<img class="thumb" src="data:image/jpeg;base64,') == 1
+    assert zone.count('<div class="thumb"></div>') == 2
+    assert re.search(r"Sent \d+ d ago", zone)
+    assert zone.count('name="decision" value="waive"') == 3
+    assert '<input type="hidden" name="finding" value="22">' in zone
+    assert "Nothing to decide." in html
+    assert "Nothing waits to be sent." in html
+
+
+def test_figure_counts_findings_with_partners_and_the_oldest_sending():
+    html = page([card("A", sent("A", "2020-01-03T00:00:00Z"))])
+    assert re.search(
+        r"<b>1</b><span>finding waiting for a partner's correction, oldest sent \d+ d ago</span>",
+        html,
+    )
 
 
 def test_a_list_can_be_sent_now_only_to_a_partner_with_an_address():
@@ -364,6 +414,7 @@ def test_empty_page_says_nothing_to_decide_or_send():
     html = page([{"json": {}}])
     assert "Nothing to decide." in html
     assert "Nothing waits to be sent." in html
+    assert "Nothing waits for a partner." in html
 
 
 def test_description_is_folded_and_escaped():
@@ -437,3 +488,81 @@ def test_models_reason_is_shown_as_a_note_to_the_reviewer():
     html = page([card("A", suspicion(details=details))])
     assert "<b>Model's note</b> Shows bottles &lt;b&gt;not&lt;/b&gt; a hat." in html
     assert "Model's note" not in page([card("A", suspicion())])
+
+
+def test_a_product_published_without_the_correction_is_listed_and_can_be_undone():
+    today = datetime.now(UTC).strftime("%Y-%m-%dT09:42:00.000Z")
+    rows = [finding("A", "image_mismatch", "waived", id=31, decided_by="anna", decided_at=today)]
+    html = page([{"json": {}}], rows=rows, products=[product("A", "accepted")])
+    assert "published without the correction: image doesn&#39;t match the text" in html
+    assert '<input type="hidden" name="finding" value="31">' in html
+    assert 'name="decision" value="undo"' in html
+
+
+def queue_of(count: int) -> list:
+    return [
+        card(f"A{n:02}", suspicion(f"A{n:02}", id=100 + n, created_at=f"2020-01-01T00:{n:02}:00Z"))
+        for n in range(count)
+    ]
+
+
+def shown_products(html: str) -> list:
+    return re.findall(r"<h3>(A\d\d)</h3>", html)
+
+
+def test_a_long_queue_is_shown_a_page_at_a_time():
+    html = page(queue_of(45))
+    assert shown_products(html) == [f"A{n:02}" for n in range(20)]
+    assert '<span>1–20 of 45</span><a href="/webhook/review?decide=2">Next →</a>' in html
+    assert "Previous" not in html
+    assert "<b>45</b><span>suspicions to decide</span>" in html
+
+
+def test_the_last_page_of_a_queue_has_the_rest_and_a_way_back():
+    html = page(queue_of(45), decide="3")
+    assert shown_products(html) == [f"A{n:02}" for n in range(40, 45)]
+    assert '<a href="/webhook/review?decide=2">← Previous</a><span>41–45 of 45</span>' in html
+    assert "Next" not in html
+
+
+def test_a_page_past_the_end_shows_the_last_one():
+    assert shown_products(page(queue_of(45), decide="99")) == [f"A{n:02}" for n in range(40, 45)]
+
+
+def test_a_decision_comes_back_to_the_page_it_was_made_on():
+    html = page(queue_of(45), partner="P1", decide="2")
+    assert 'name="back" value="/webhook/review?partner=P1&amp;decide=2"' in html
+
+
+def test_only_shown_products_have_their_image_fetched():
+    held = [product(f"A{n:02}") for n in range(45)]
+    items = [c["json"]["findings"][0] for c in queue_of(45)]
+    nodes = {"Review page": webhook(decide="2"), "Read products": held}
+    cards = review("Cards", nodes, [{"json": f} for f in items])
+    assert [bool(c["json"]["image_url"]) for c in cards] == [False] * 20 + [True] * 20 + [False] * 5
+
+
+def test_zones_turn_their_pages_apart():
+    waiting = [
+        card(f"B{n:02}", sent(f"B{n:02}", f"2020-01-01T00:{n:02}:00Z", id=200 + n))
+        for n in range(25)
+    ]
+    html = page(queue_of(45) + waiting, decide="2", waiting="2")
+    zone = html.split("Waiting for the partner's correction</h2>")[1].split("<section>")[0]
+    assert re.findall(r'<div class="name">(B\d\d)<small>', zone) == [f"B{n}" for n in range(20, 25)]
+    assert "<p>25 findings · oldest sent" in zone
+    assert '<a href="/webhook/review?decide=2">← Previous</a><span>21–25 of 25</span>' in zone
+    assert shown_products(html) == [f"A{n:02}" for n in range(20, 40)]
+    assert '<a href="/webhook/review?decide=3&amp;waiting=2">Next →</a>' in html
+
+
+def test_findings_to_send_are_paged_with_the_partners_whole_count():
+    to_send = [
+        card(f"C{n:02}", with_text(finding(f"C{n:02}", "ean_invalid", "confirmed", "rule", id=n)))
+        for n in range(1, 31)
+    ]
+    html = page(to_send, send="2")
+    zone = html.split("To send</h2>")[1].split("<section>")[0]
+    assert zone.count('<div class="row pic">') == 10
+    assert "<p>30 findings · p1@example.com</p>" in zone
+    assert "<span>21–30 of 30</span>" in zone

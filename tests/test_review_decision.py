@@ -41,13 +41,17 @@ FINDINGS = [
     finding(11, "H", "image_mismatch", "dismissed", decided_by="anna"),
     finding(12, "H", "ean_invalid", "dismissed", source="rule", decided_by="anna"),
     {**finding(13, "I", "image_mismatch", "dismissed", decided_by="anna"), "content_hash": "old"},
+    {**finding(14, "J", "image_mismatch", "sent_to_partner", decided_by="anna"), "updated_at": "s"},
+    finding(15, "K", "image_mismatch", "sent_to_partner"),
+    finding(16, "K", "category_suspicious", "needs_review"),
+    {**finding(17, "L", "image_mismatch", "waived", decided_by="anna"), "updated_at": "s"},
 ]
 
 
 # G was saved without a version: its check failed.
 PRODUCTS = [
     {"partner_id": "P1", "product_id": p, "content_hash": "" if p == "G" else "h"}
-    for p in "ABCDEFGHI"
+    for p in "ABCDEFGHIJKL"
 ]
 
 
@@ -76,7 +80,6 @@ def test_publishing_the_only_suspicion_accepts_the_product():
         "product_id": "A",
         "status": "accepted",
         "content_hash": "h",
-        "decided_by": "anna",
     }
     assert logged(result) == [
         ("finding", "dismissed", "image_mismatch", "anna"),
@@ -230,3 +233,34 @@ def test_undoing_a_dropped_suspicion_puts_it_back_in_the_queue():
 def test_undoing_a_dropped_rule_finding_puts_it_back_to_send():
     [update] = decide({"finding": "12", "decision": "undo"})["updates"]
     assert (update["state"], update["decided_by"]) == ("confirmed", "")
+
+
+def test_waiving_a_sent_finding_publishes_the_product_and_keeps_the_sending_time():
+    result = decide({"finding": "14", "decision": "waive"})
+    [update] = result["updates"]
+    assert (update["state"], update["decided_by"], update["updated_at"]) == ("waived", "anna", "s")
+    assert update["decided_at"]
+    assert result["product"]["status"] == "accepted"
+    assert logged(result) == [
+        ("finding", "waived", "image_mismatch", "anna"),
+        ("product", "accepted", "", "anna"),
+    ]
+
+
+def test_only_a_sent_finding_can_be_waived():
+    assert decide({"finding": "1", "decision": "waive"})["status"] == 409
+
+
+def test_undoing_a_waiver_gives_the_finding_back_to_the_partner():
+    result = decide({"finding": "17", "decision": "undo"})
+    [update] = result["updates"]
+    assert (update["state"], update["decided_by"], update["updated_at"]) == (
+        "sent_to_partner",
+        "",
+        "s",
+    )
+    assert result["product"]["status"] == "held"
+
+
+def test_a_finding_with_the_partner_keeps_the_product_held():
+    assert decide({"finding": "16", "decision": "publish"})["product"]["status"] == "held"
