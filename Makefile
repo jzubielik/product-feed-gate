@@ -66,6 +66,7 @@ scenario:
 		data/scenario/5-undo.json \
 		data/scenario/6-corrections.json \
 		data/scenario/7-digest.json \
-		data/scenario/8-kpi.json
+		data/scenario/8-kpi.json \
+		data/scenario/9-history.json
 
 include ci.mk

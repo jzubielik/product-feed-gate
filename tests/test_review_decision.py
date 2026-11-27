@@ -183,10 +183,14 @@ def test_reviewer_is_empty_without_a_login_header():
         ("/webhook/review?partner=P1", "/webhook/review?partner=P1"),
         ("https://example.com/", "/webhook/review"),
         ("/webhook/reviewer", "/webhook/review"),
+        ("/webhook/history?days=30&now=published", "/webhook/history?days=30&now=published"),
+        ("/webhook/history", "/webhook/history"),
+        ("/webhook/historyx", "/webhook/review"),
+        ("/webhook/kpi", "/webhook/review"),
         (None, "/webhook/review"),
     ],
 )
-def test_redirect_goes_back_to_the_review_page_only(back, expected):
+def test_redirect_goes_back_to_a_page_of_the_review_only(back, expected):
     body = {"finding": "1", "decision": "hold"}
     if back is not None:
         body["back"] = back

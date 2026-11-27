@@ -1,0 +1,117 @@
+{
+  "products": [
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-9064",
+      "status": "accepted",
+      "findings": []
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
+      "status": "accepted",
+      "findings": [
+        [
+          "category_suspicious",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "status": "held",
+      "findings": [
+        [
+          "image_mismatch",
+          "sent_to_partner"
+        ]
+      ]
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "status": "held",
+      "findings": [
+        [
+          "image_mismatch",
+          "superseded"
+        ],
+        [
+          "image_mismatch",
+          "needs_review"
+        ]
+      ]
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-575",
+      "status": "accepted",
+      "findings": [
+        [
+          "field_missing:description",
+          "resolved"
+        ]
+      ]
+    }
+  ],
+  "reviewer_events": [
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "finding": "image_mismatch",
+      "event": "confirmed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "finding": "image_mismatch",
+      "event": "confirmed"
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "finding": "image_mismatch",
+      "event": "waived"
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "finding": "",
+      "event": "accepted"
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "finding": "image_mismatch",
+      "event": "decision_undone"
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "finding": "",
+      "event": "held"
+    }
+  ],
+  "sent_as_in": "3-partner-lists",
+  "run": {
+    "pulled": 3,
+    "unchanged": 0,
+    "held_by_rules": 0,
+    "held_by_model": 1,
+    "accepted": 2,
+    "check_failed": 0
+  },
+  "history": [
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "type": "image_mismatch",
+      "found_by": "model",
+      "partner_told": "yes",
+      "correction": "waiting",
+      "product_now": "held",
+      "action": "waive"
+    }
+  ]
+}

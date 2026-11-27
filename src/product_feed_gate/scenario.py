@@ -31,9 +31,24 @@ SAME_FINDING = ("partner_id", "product_id", "type")
 # Who writes events besides people.
 WORKFLOWS = ("rules", "model", "intake", "partner-lists")
 REVIEWER_EVENT = ("partner_id", "product_id", "finding", "event")
-KPI_PAGE = Path("workflows/kpi-page.json")
-# The nodes of the KPI page that receive the request and answer it with HTML.
-NOT_FIGURES = ("KPI page", "Build page", "Respond")
+# A page's workflow, the node that works its data out, and the nodes around it that receive the
+# request, fetch images and answer with HTML.
+KPI_PAGE = (Path("workflows/kpi-page.json"), "Numbers", ("KPI page", "Build page", "Respond"))
+HISTORY_PAGE = (
+    Path("workflows/history-page.json"),
+    "Rows",
+    ("History page", "Describe findings", "Fetch image", "Build page", "Respond"),
+)
+HISTORY_ROW = (
+    "partner_id",
+    "product_id",
+    "type",
+    "found_by",
+    "partner_told",
+    "correction",
+    "product_now",
+    "action",
+)
 
 # Sends one decision on a finding, by its row id, and returns the HTTP status.
 Post = Callable[[str, str], int]
@@ -241,9 +256,10 @@ def unflatted(values: list):
     return at(0)
 
 
-def kpi_figures(n8n: n8n_setup.N8n, project_id: str, wait=time.sleep) -> dict:
-    """The figures of the KPI page, from its own nodes run without the web page around them."""
-    page = json.loads(KPI_PAGE.read_text())
+def page_data(n8n: n8n_setup.N8n, project_id: str, page: tuple, wait=time.sleep) -> list[dict]:
+    """What a page shows, from its own nodes run without the web page around them."""
+    file, node, around = page
+    page = json.loads(file.read_text())
     start = {
         "id": "start",
         "name": "Start",
@@ -256,15 +272,11 @@ def kpi_figures(n8n: n8n_setup.N8n, project_id: str, wait=time.sleep) -> dict:
         "POST",
         "/rest/workflows",
         {
-            "name": "scenario-kpi-figures",
-            "nodes": [start, *(n for n in page["nodes"] if n["name"] not in NOT_FIGURES)],
+            "name": f"scenario-{file.stem}",
+            "nodes": [start, *(n for n in page["nodes"] if n["name"] not in around)],
             "connections": {
                 "Start": {"main": [[{"node": "Settings", "type": "main", "index": 0}]]},
-                **{
-                    k: v
-                    for k, v in page["connections"].items()
-                    if k not in (*NOT_FIGURES, "Numbers")
-                },
+                **{k: v for k, v in page["connections"].items() if k not in (*around, node)},
             },
             "settings": {"executionOrder": "v1"},
             "projectId": project_id,
@@ -282,10 +294,20 @@ def kpi_figures(n8n: n8n_setup.N8n, project_id: str, wait=time.sleep) -> dict:
                 break
             wait(1)
         nodes = unflatted(json.loads(execution["data"]))["resultData"]["runData"]
-        return nodes["Numbers"][0]["data"]["main"][0][0]["json"]
+        return [item["json"] for item in nodes[node][0]["data"]["main"][0]]
     finally:
         n8n.call("POST", f"/rest/workflows/{workflow['id']}/archive")
         n8n.call("DELETE", f"/rest/workflows/{workflow['id']}")
+
+
+def history_differences(expected: list[dict], rows: list[dict]) -> list[str]:
+    """Rows of the page of decided findings that are not the expected ones."""
+    shown = Counter(tuple(r[k] for k in HISTORY_ROW) for r in rows if "finding_id" in r)
+    wanted = Counter(tuple(r[k] for k in HISTORY_ROW) for r in expected)
+    return [
+        *(f"history: {' | '.join(r)} not listed" for r in (wanted - shown).elements()),
+        *(f"history: {' | '.join(r)} not expected" for r in (shown - wanted).elements()),
+    ]
 
 
 def kpi_differences(expected: dict, figures: dict) -> list[str]:
@@ -359,8 +381,11 @@ def play(step: Path, n8n: n8n_setup.N8n, project_id: str, save: Path, answer_key
         differences += sending_differences(sent, tables["findings"])
     kept = {**tables, "mails": mails}
     if "kpi" in expected:
-        kept["kpi"] = kpi_figures(n8n, project_id)
+        [kept["kpi"]] = page_data(n8n, project_id, KPI_PAGE)
         differences += kpi_differences(expected["kpi"], kept["kpi"])
+    if "history" in expected:
+        kept["history"] = page_data(n8n, project_id, HISTORY_PAGE)
+        differences += history_differences(expected["history"], kept["history"])
     now = datetime.now(UTC)
     saved = save / f"{now:%Y%m%dT%H%M%SZ}-{step.stem}.json"
     saved.parent.mkdir(parents=True, exist_ok=True)

@@ -288,7 +288,8 @@ class FakeN8n:
 
 def test_kpi_figures_come_from_the_pages_nodes_without_the_web_page():
     n8n = FakeN8n()
-    assert scenario.kpi_figures(n8n, "p1", wait=lambda _: None) == {"current": {"pulls": 2}}
+    figures = scenario.page_data(n8n, "p1", scenario.KPI_PAGE, wait=lambda _: None)
+    assert figures == [{"current": {"pulls": 2}}]
     created = n8n.calls[0][2]
     names = [node["name"] for node in created["nodes"]]
     assert names[0] == "Start" and "Numbers" in names and "Settings" in names
@@ -299,6 +300,39 @@ def test_kpi_figures_come_from_the_pages_nodes_without_the_web_page():
         ("POST", "/rest/workflows/w1/archive"),
         ("DELETE", "/rest/workflows/w1"),
     ]
+
+
+def test_history_rows_come_from_its_nodes_before_texts_and_images():
+    file, node, around = scenario.HISTORY_PAGE
+    page = json.loads(file.read_text())
+    names = [n["name"] for n in page["nodes"]]
+    assert node in names and set(around) <= set(names)
+    assert names.index(node) < min(names.index(n) for n in around[1:])
+
+
+ROW = {
+    "partner_id": "P1",
+    "product_id": "A",
+    "type": "image_mismatch",
+    "found_by": "model",
+    "partner_told": "yes",
+    "correction": "waiting",
+    "product_now": "held",
+    "action": "waive",
+}
+
+
+def test_history_rows_must_be_the_expected_ones():
+    shown = [{**ROW, "finding_id": "2", "decided_at": "t"}]
+    assert scenario.history_differences([ROW], shown) == []
+    assert scenario.history_differences([ROW], [{"list": {"total": 0}}]) == [
+        "history: P1 | A | image_mismatch | model | yes | waiting | held | waive not listed"
+    ]
+    assert scenario.history_differences([], shown) == [
+        "history: P1 | A | image_mismatch | model | yes | waiting | held | waive not expected"
+    ]
+    published = [{**shown[0], "product_now": "published", "action": "undo"}]
+    assert len(scenario.history_differences([ROW], published)) == 2
 
 
 def test_kpi_figures_that_differ_are_named():

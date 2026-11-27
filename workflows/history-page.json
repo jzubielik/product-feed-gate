@@ -1,0 +1,429 @@
+{
+  "id": "historypage001",
+  "name": "history-page",
+  "nodes": [
+    {
+      "id": "f8000000-0000-4000-8000-000000000001",
+      "name": "History page",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "b0000000-0000-4000-8000-000000000007",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "history",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "reviewbasic001",
+          "name": "review-page"
+        }
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000002",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "now",
+              "name": "now",
+              "value": "={{ $now.toUTC().toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "days",
+              "name": "days",
+              "value": "={{ $json.query?.days == 30 ? 30 : 7 }}",
+              "type": "number"
+            },
+            {
+              "id": "page",
+              "name": "page",
+              "value": "={{ Number($json.query?.page) || 1 }}",
+              "type": "number"
+            },
+            {
+              "id": "partner",
+              "name": "partner_id",
+              "value": "={{ $json.query?.partner ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "found",
+              "name": "found_by",
+              "value": "={{ ['rule', 'model'].includes($json.query?.found) ? $json.query.found : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "told",
+              "name": "partner_told",
+              "value": "={{ ['yes', 'no'].includes($json.query?.told) ? $json.query.told : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "correction",
+              "name": "correction",
+              "value": "={{ ['none', 'waiting', 'fixed'].includes($json.query?.correction) ? $json.query.correction : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "state",
+              "name": "product_now",
+              "value": "={{ ['held', 'published'].includes($json.query?.now) ? $json.query.now : '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000003",
+      "name": "Read events",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "events"
+        },
+        "returnAll": true,
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "event",
+              "condition": "eq",
+              "keyValue": "confirmed"
+            },
+            {
+              "keyName": "event",
+              "condition": "eq",
+              "keyValue": "dismissed"
+            },
+            {
+              "keyName": "event",
+              "condition": "eq",
+              "keyValue": "waived"
+            },
+            {
+              "keyName": "event",
+              "condition": "eq",
+              "keyValue": "decision_undone"
+            },
+            {
+              "keyName": "event",
+              "condition": "eq",
+              "keyValue": "returned_to_review"
+            },
+            {
+              "keyName": "event",
+              "condition": "eq",
+              "keyValue": "sent_to_partner"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000004",
+      "name": "Read findings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "findings"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000005",
+      "name": "Read products",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "products"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000010",
+      "name": "Read partners",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "partners"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000006",
+      "name": "Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One row for each defect of a product that a reviewer's decision stands on. A defect is\n// followed through the product's versions: a finding the next version still had points to\n// its successor, and the row tells where the last one of them stands.\nconst settings = $('Settings').first().json;\n// A read that found nothing still passes one empty item on.\nconst table = (name) =>\n  $(name)\n    .all()\n    .map((item) => item.json)\n    .filter((row) => row.id !== undefined);\nconst findings = table('Read findings');\nconst events = table('Read events');\nconst products = table('Read products');\nconst parse = (text) => {\n  try {\n    return JSON.parse(text);\n  } catch {\n    return {};\n  }\n};\n\n// Whoever is not one of the workflows is a person.\nconst WORKFLOWS = ['rules', 'model', 'intake', 'partner-lists'];\nconst DECISIONS = ['confirmed', 'dismissed', 'waived'];\nconst TAKEN_BACK = ['decision_undone', 'returned_to_review'];\nconst sameProduct = (a, b) => a.partner_id === b.partner_id && a.product_id === b.product_id;\nconst byTime = (a, b) => String(a.at).localeCompare(String(b.at));\n\n// What happened to one finding: the reviewers' decisions on it that still stand, oldest first\n// (a decision is added, undoing it or sending the finding back to review takes the last one\n// away), and whether the partner was told about it.\nconst story = (finding) => {\n  const own = events\n    .filter(\n      (e) =>\n        e.entity === 'finding' &&\n        sameProduct(e, finding) &&\n        e.content_hash === finding.content_hash &&\n        e.finding === finding.type,\n    )\n    .sort(byTime);\n  const standing = [];\n  for (const e of own) {\n    if (WORKFLOWS.includes(e.actor)) continue;\n    if (DECISIONS.includes(e.event)) standing.push(e);\n    if (TAKEN_BACK.includes(e.event)) standing.pop();\n  }\n  return { finding, standing, told: own.some((e) => e.event === 'sent_to_partner') };\n};\n\n// Each chain starts at a finding no other finding points to and goes on to its successors.\nconst byId = new Map(findings.map((f) => [String(f.id), f]));\nconst successor = (f) => byId.get(String(f.superseded_by || ''));\nconst successors = new Set(findings.map(successor).filter(Boolean));\nconst chains = findings\n  .filter((f) => !successors.has(f))\n  .map((first) => {\n    const chain = [first];\n    for (let next = successor(first); next && !chain.includes(next); next = successor(next)) {\n      chain.push(next);\n    }\n    return chain.map(story);\n  });\n\n// The same days as the page of figures: whole days in UTC, ending now.\nconst DAY = 86400000;\nconst from = Math.floor(Date.parse(settings.now) / DAY) * DAY - (settings.days - 1) * DAY;\n// States in which the shop still waits for the partner to correct the product.\nconst AWAITED = ['confirmed', 'sent_to_partner', 'waived'];\n// States a reviewer's decision published the product in, with the finding still on it.\nconst LET_THROUGH = ['dismissed', 'waived'];\n\nconst rows = [];\nfor (const chain of chains) {\n  const last = chain.at(-1);\n  const state = last.finding.state;\n  // A suspicion nobody has decided yet is on the review page, also after a failed correction.\n  if (state === 'needs_review') continue;\n  const decisions = chain.flatMap((part) => part.standing).sort(byTime);\n  if (!decisions.length) continue;\n  const decided = decisions.at(-1);\n  if (Date.parse(decided.at) < from) continue;\n\n  const product = products.find((p) => sameProduct(p, last.finding));\n  const told = chain.some((part) => part.told);\n  const published = product?.status === 'accepted';\n  const open = LET_THROUGH.includes(state);\n  // Undo refuses a decision on a version the partner has replaced since.\n  const current = !product?.content_hash || product.content_hash === last.finding.content_hash;\n  let action = '';\n  if (published && open && last.standing.length && current) action = 'undo';\n  if (!published && state === 'sent_to_partner') action = 'waive';\n  rows.push({\n    decided_at: decided.at,\n    partner_id: last.finding.partner_id,\n    product_id: last.finding.product_id,\n    finding_id: String(last.finding.id),\n    type: last.finding.type,\n    details: last.finding.details,\n    source: last.finding.source,\n    found_by: last.finding.source === 'rule' ? 'rule' : 'model',\n    partner_told: told ? 'yes' : 'no',\n    correction: state === 'resolved' ? 'fixed' : told && AWAITED.includes(state) ? 'waiting' : 'none',\n    product_now: published ? 'published' : 'held',\n    // Published with the finding still on this version, not because the partner fixed it.\n    finding_open: published && open && current,\n    action,\n    content: parse(product?.content ?? ''),\n  });\n}\n\nconst FILTERS = ['partner_id', 'found_by', 'partner_told', 'correction', 'product_now'];\nconst wanted = rows\n  .filter((row) => FILTERS.every((name) => !settings[name] || row[name] === settings[name]))\n  .sort((a, b) => String(b.decided_at).localeCompare(String(a.decided_at)));\n\nconst PAGE = 20;\nconst pages = Math.max(1, Math.ceil(wanted.length / PAGE));\nconst page = Math.min(Math.max(Math.trunc(Number(settings.page)) || 1, 1), pages);\nconst list = { total: wanted.length, page, pages, first: (page - 1) * PAGE + 1 };\nconst shown = wanted.slice((page - 1) * PAGE, page * PAGE);\n// Only a product the page shows has its image fetched.\nif (!shown.length) return [{ json: { list } }];\nreturn shown.map((row) => ({ json: { ...row, image_url: row.content.image_url ?? '', list } }));"
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000007",
+      "name": "Describe findings",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "describefindings001"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000011",
+      "name": "Fetch image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $json.image_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "image"
+            }
+          },
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000008",
+      "name": "Build page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const escape = (value) =>\n  String(value ?? '').replace(\n    /[&<>\"']/g,\n    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c],\n  );\nconst settings = $('Settings').first().json;\n// With nothing to list, Rows still passes one item on: the counts of the list.\nconst described = $('Describe findings').all();\nconst list = described[0].json.list;\nconst rows = described.filter((item) => item.json.finding_id).map((item) => item.json);\nconst partners = $('Read partners')\n  .all()\n  .map((row) => row.json)\n  .filter((row) => row.id !== undefined);\n\nconst images = [];\nfor (let i = 0; i < rows.length; i++) {\n  const image = $input.all()[i]?.binary?.image;\n  if (image && /^image\\//.test(image.mimeType ?? '')) {\n    const data = await this.helpers.getBinaryDataBuffer(i, 'image');\n    images.push(`data:${image.mimeType};base64,${data.toString('base64')}`);\n  } else {\n    images.push(null);\n  }\n}\n\n// What the page was asked for, to keep in every link and form of it.\nconst QUERY = {\n  partner: 'partner_id',\n  found: 'found_by',\n  told: 'partner_told',\n  correction: 'correction',\n  now: 'product_now',\n};\nconst address = (changes = {}) => {\n  const asked = { days: settings.days === 30 ? '30' : '', page: '' };\n  for (const [name, setting] of Object.entries(QUERY)) asked[name] = settings[setting];\n  const pairs = Object.entries({ ...asked, ...changes }).filter(([, value]) => value);\n  const query = pairs.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&');\n  return `/webhook/history${query ? `?${query}` : ''}`;\n};\n\n// One shape for every state; each value of a column has a tint of its own.\nconst CHIPS = {\n  found_by: { model: ['Model', 'violet'], rule: ['Rule', 'slate'] },\n  partner_told: { yes: ['Yes', 'teal'], no: ['No', 'rose'] },\n  correction: { waiting: ['Waiting', 'sky'], fixed: ['Fixed', 'green'] },\n  product_now: { held: ['Held', 'indigo'], published: ['Published', 'green'] },\n};\nconst chip = (column, row) => {\n  const known = CHIPS[column][row[column]];\n  if (!known) return '<span class=\"nil\">–</span>';\n  // Published with the finding still on the product is the state to look at.\n  const tint = column === 'product_now' && row.finding_open ? 'amber' : known[1];\n  return `<span class=\"chip ${tint}\">${known[0]}</span>`;\n};\n\nconst ACTIONS = { undo: ['Hold', 'hold'], waive: ['Publish as it is', 'pass'] };\nconst action = (row) => {\n  if (!ACTIONS[row.action]) return '';\n  const [label, kind] = ACTIONS[row.action];\n  const fields = { finding: row.finding_id, decision: row.action, back: address({ page: list.page > 1 ? list.page : '' }) };\n  return `<form method=\"post\" action=\"/webhook/review\">${Object.entries(fields)\n    .map(([name, value]) => `<input type=\"hidden\" name=\"${name}\" value=\"${escape(value)}\">`)\n    .join('')}<button class=\"small ${kind}\">${label}</button></form>`;\n};\n\nconst MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];\nconst day = (text) => `${Number(text.slice(8, 10))} ${MONTHS[Number(text.slice(5, 7)) - 1]}`;\nconst line = (row, i) => `<tr>\n  <td class=\"date\">${escape(day(String(row.decided_at)))}<small>${escape(String(row.decided_at).slice(11, 16))}</small></td>\n  <td class=\"prod-cell\"><div class=\"prod\">${images[i] ? `<img src=\"${images[i]}\" alt=\"\">` : '<div class=\"img\"></div>'}<div><b>${escape(row.content.name || row.product_id)}</b><small>${escape(row.product_id)} · ${escape(row.partner_id)}</small><p class=\"finding\">${escape(row.what_is_wrong)}</p></div></div></td>\n  <td class=\"c\">${chip('found_by', row)}</td>\n  <td class=\"c\">${chip('partner_told', row)}</td>\n  <td class=\"c\">${chip('correction', row)}</td>\n  <td class=\"c\">${chip('product_now', row)}</td>\n  <td class=\"c act-cell\">${action(row)}</td>\n</tr>`;\n\nconst select = (label, name, options) => {\n  const chosen = settings[QUERY[name]];\n  const choices = [['', 'Any'], ...options]\n    .map(([value, text]) => `<option value=\"${value}\"${value === chosen ? ' selected' : ''}>${text}</option>`)\n    .join('');\n  return `<label>${label}<select name=\"${name}\">${choices}</select></label>`;\n};\nconst filters = `<form class=\"filters\" method=\"get\" action=\"/webhook/history\">\n  ${settings.days === 30 ? '<input type=\"hidden\" name=\"days\" value=\"30\">' : ''}\n  <label>Partner<input name=\"partner\" list=\"partners\" value=\"${escape(settings.partner_id)}\" placeholder=\"Any\"></label>\n  ${select('Found by', 'found', [['rule', 'Rule'], ['model', 'Model']])}\n  ${select('Partner told', 'told', [['yes', 'Yes'], ['no', 'No']])}\n  ${select('Correction', 'correction', [['waiting', 'Waiting'], ['fixed', 'Fixed']])}\n  ${select('Product now', 'now', [['held', 'Held'], ['published', 'Published']])}\n  <button>Show</button>\n  <datalist id=\"partners\">${partners.map((p) => `<option value=\"${escape(p.partner_id)}\">${escape(p.name)}</option>`).join('')}</datalist>\n</form>`;\n\nconst span = (days) =>\n  `<a${settings.days === days ? ' class=\"on\"' : ''} href=\"${escape(address({ days: days === 30 ? '30' : '' }))}\">${days} days</a>`;\nconst turn = (page, text) => `<a href=\"${escape(address({ page: page > 1 ? page : '' }))}\">${text}</a>`;\nconst pager = `<div class=\"pager\"><span>Findings ${list.first}–${list.first + rows.length - 1} of ${list.total}</span><span>${[\n  list.page > 1 ? turn(list.page - 1, '← Newer') : '',\n  list.page < list.pages ? turn(list.page + 1, 'Older →') : '',\n]\n  .filter(Boolean)\n  .join(' · ')}</span></div>`;\n\nconst table = rows.length\n  ? `<table>\n<colgroup><col class=\"c-date\"><col><col class=\"c-by\"><col class=\"c-told\"><col class=\"c-corr\"><col class=\"c-now\"><col class=\"c-act\"></colgroup>\n<thead><tr><th>Date</th><th>Product</th><th class=\"c\">Found by</th><th class=\"c\">Partner told</th><th class=\"c\">Correction</th><th class=\"c\">Product now</th><th class=\"c\">Action</th></tr></thead>\n<tbody>\n${rows.map(line).join('\\n')}\n</tbody></table>\n${pager}`\n  : '<p class=\"empty\">No finding was decided by a reviewer in these days.</p>';\n\nconst html = `<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Findings reviewers decided</title>\n<style>\n/* The palette and the controls of the review page; states are tinted chips, one shape for every column. */\n:root {\n  --bg: #f1f5f9; --surface: #ffffff; --ink: #0f172a; --soft: #475569; --faint: #94a3b8; --line: #e2e8f0; --send: #2563eb;\n  --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.05);\n  --font: system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", sans-serif;\n}\n* { box-sizing: border-box; }\nbody { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--font); -webkit-font-smoothing: antialiased; }\n.wrap { padding: 40px 32px 96px; display: grid; gap: 32px; }\n.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }\nh1 { font-size: 40px; line-height: 1.05; font-weight: 750; letter-spacing: -0.025em; margin: 0; }\n.more { margin: 8px 0 0; font-size: 15px; color: var(--soft); }\n.more a, .pager a { color: var(--send); font-weight: 600; text-decoration: none; }\n.switch { display: flex; gap: 4px; padding: 4px; background: #e2e8f0; border-radius: 12px; box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08); font-size: 15px; font-weight: 600; }\n.switch a { padding: 7px 14px; border-radius: 7px; color: var(--soft); text-decoration: none; }\n.switch a.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }\n\n.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }\n.filters label { flex: 1 1 170px; display: grid; gap: 6px; font-size: 14px; font-weight: 650; color: var(--soft); }\n.filters select, .filters input { height: 44px; width: 100%; min-width: 0; padding: 0 12px; font: 500 16px var(--font); color: var(--ink); background: var(--surface); border: 1px solid #cbd5e1; border-radius: 9px; box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04); }\nbutton { font: 650 16px/1 var(--font); height: 44px; padding: 0 20px; border-radius: 10px; border: 0; background: linear-gradient(#fff, #f8fafc); color: var(--ink); cursor: pointer; box-shadow: 0 0 0 1px #cbd5e1, var(--shadow); }\nbutton.small, a.small { white-space: nowrap; width: 156px; height: 36px; font-size: 14px; padding: 0 14px; border-radius: 8px; color: #fff; }\na.small { display: inline-flex; align-items: center; justify-content: center; font: 650 14px/1 var(--font); text-decoration: none; color: var(--ink); background: linear-gradient(#fff, #f8fafc); box-shadow: 0 0 0 1px #cbd5e1, var(--shadow); }\nbutton.hold { background: linear-gradient(#64748b, #475569); text-shadow: 0 1px 0 rgba(15, 23, 42, 0.35); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 0 0 1px #334155, 0 2px 5px -1px rgba(51, 65, 85, 0.4); }\nbutton.pass { background: linear-gradient(#34d399, #059669); text-shadow: 0 1px 0 rgba(6, 78, 59, 0.35); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 0 1px #047857, 0 2px 5px -1px rgba(4, 120, 87, 0.45); }\nbutton.hold::before { content: \"\\\\23F8\\\\FE0E  \"; }\nbutton.pass::before { content: \"\\\\2713  \"; }\n\n.surface { background: var(--surface); border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.06), 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.05); }\ntable { width: 100%; border-collapse: collapse; table-layout: fixed; }\ncol.c-date { width: 96px; } col.c-by { width: 100px; }\ncol.c-told { width: 124px; } col.c-corr { width: 112px; } col.c-now { width: 124px; } col.c-act { width: 184px; }\nth { white-space: nowrap; text-align: left; vertical-align: bottom; padding: 16px 10px 12px; font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--soft); border-bottom: 1px solid var(--line); }\ntd { padding: 18px 10px; border-top: 1px solid var(--line); vertical-align: top; }\ntd.c { padding-top: 16px; }\ntbody tr:first-child td { border-top: 0; }\n.c { text-align: center; }\nth:first-child, td:first-child { padding-left: 28px; } th:last-child, td:last-child { padding-right: 28px; }\nsmall { display: block; font-size: 14px; color: var(--soft); font-weight: 400; }\n.date { font-variant-numeric: tabular-nums; white-space: nowrap; }\n.prod { display: flex; gap: 14px; align-items: flex-start; }\n.prod img { width: 56px; height: 56px; flex: none; object-fit: contain; border-radius: 8px; background: #f8fafc; box-shadow: 0 0 0 1px var(--line); }\n.prod .img { width: 56px; height: 56px; flex: none; border-radius: 8px; background: #f8fafc; box-shadow: 0 0 0 1px var(--line); }\n.prod b { display: block; font-weight: 620; line-height: 1.35; }\n.finding { margin: 8px 0 0; color: #334155; }\n\n.chip { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; line-height: 1; padding: 6px 12px 6px 10px; border-radius: 999px; white-space: nowrap; background: #f1f5f9; color: #475569; }\n.chip::before { content: \"\"; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.55; }\n.chip.slate { background: #e2e8f0; color: #1e293b; }\n.chip.amber { background: #fef3c7; color: #92400e; }\n.chip.sky { background: #e0f2fe; color: #075985; }\n.chip.rose { background: #ffe4e6; color: #9f1239; }\n.chip.green { background: #d1fae5; color: #065f46; }\n.chip.violet { background: #ede9fe; color: #5b21b6; }\n.chip.teal { background: #ccfbf1; color: #115e59; }\n.chip.indigo { background: #e0e7ff; color: #3730a3; }\n.chip.hollow { background: #fff; color: #64748b; box-shadow: inset 0 0 0 1px #cbd5e1; }\n.chip.hollow::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }\n.nil { color: var(--faint); }\ntd form { margin: 0; }\n.empty { margin: 0; padding: 28px; color: var(--soft); }\n.pager { display: flex; justify-content: space-between; padding: 16px 28px; border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); }\n\n/* A narrow window: the product takes the row's width, its states and the action follow under it. */\n@media (max-width: 1040px) {\n  .wrap { padding: 28px 18px 72px; }\n  h1 { font-size: 32px; }\n  table, tbody, tr, td { display: block; }\n  thead, colgroup { display: none; }\n  tr { display: grid; grid-template-columns: repeat(4, max-content) 1fr; gap: 12px 10px; align-items: center; padding: 18px; border-top: 1px solid var(--line); }\n  tbody tr:first-child { border-top: 0; }\n  td, td:first-child, td:last-child { padding: 0; border: 0; }\n  td.c { padding: 0; }\n  td.date { grid-column: 1 / -1; color: var(--soft); font-size: 14px; }\n  td.date small { display: inline; margin-left: 6px; }\n  td.prod-cell { grid-column: 1 / -1; }\n  td.act-cell { text-align: right; }\n}\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n<div class=\"head\"><div><h1>Findings reviewers decided</h1><p class=\"more\">Newest decision first · <a href=\"/webhook/review\">Product review</a> · <a href=\"/webhook/kpi\">The checks in numbers</a></p></div>\n<nav class=\"switch\">${span(7)}${span(30)}</nav></div>\n${filters}\n<div class=\"surface\">${table}</div>\n</div>\n</body>\n</html>`;\n\nreturn [{ json: { html } }];"
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000009",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "History page": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read events": {
+      "main": [
+        [
+          {
+            "node": "Read findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read findings": {
+      "main": [
+        [
+          {
+            "node": "Read products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read products": {
+      "main": [
+        [
+          {
+            "node": "Read partners",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read partners": {
+      "main": [
+        [
+          {
+            "node": "Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows": {
+      "main": [
+        [
+          {
+            "node": "Describe findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe findings": {
+      "main": [
+        [
+          {
+            "node": "Fetch image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch image": {
+      "main": [
+        [
+          {
+            "node": "Build page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build page": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
