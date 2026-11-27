@@ -2,6 +2,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from product_feed_gate import scenario
 
 EXPECTED = [
@@ -98,6 +100,136 @@ def test_no_run_is_a_difference():
     assert scenario.run_differences(RUN, []) == ["no run recorded"]
 
 
+HOLD = {"partner_id": "P1", "product_id": "B", "type": "image_mismatch", "decision": "hold"}
+
+
+def decided(decisions: list[dict], found: list[dict], status: int = 303) -> tuple[list, list]:
+    sent = []
+
+    def post(finding_id: str, decision: str) -> int:
+        sent.append((finding_id, decision))
+        return status
+
+    created = [{**f, "created_at": f"2026-11-2{f['id']}T08:00:00Z"} for f in found]
+    return scenario.decide(decisions, created, post), sent
+
+
+def test_decision_goes_to_the_finding_of_the_latest_version():
+    assert decided([HOLD], FOUND) == ([], [("2", "hold")])
+
+
+def test_decision_on_a_finding_that_does_not_exist_is_not_sent():
+    other_partner = {**HOLD, "partner_id": "P2"}
+    other_type = {**HOLD, "type": "category_suspicious"}
+    differences, sent = decided([other_partner, other_type], FOUND)
+    assert sent == []
+    assert differences == [
+        "P2 B: hold image_mismatch: no such finding",
+        "P1 B: hold category_suspicious: no such finding",
+    ]
+
+
+def test_decision_the_page_refused_is_a_difference():
+    differences, sent = decided([HOLD], FOUND, status=409)
+    assert (differences, sent) == (["P1 B: hold image_mismatch: answered 409"], [("2", "hold")])
+
+
+def event(product_id: str, name: str, actor: str = "anna", finding: str = "image_mismatch"):
+    return {
+        "partner_id": "P1",
+        "product_id": product_id,
+        "finding": finding,
+        "event": name,
+        "actor": actor,
+    }
+
+
+WANTED = [{k: v for k, v in event("B", "confirmed").items() if k != "actor"}]
+
+
+def test_events_of_workflows_are_not_decisions():
+    events = [event("B", "created", "model"), event("B", "confirmed"), event("B", "held", "rules")]
+    assert scenario.event_differences(WANTED, events) == []
+
+
+def test_missing_and_unexpected_reviewer_events_are_differences():
+    assert scenario.event_differences(WANTED, [event("A", "dismissed")]) == [
+        "P1 B image_mismatch confirmed: event not written by a reviewer",
+        "P1 A image_mismatch dismissed: event not expected",
+    ]
+
+
+def test_decision_made_twice_is_one_event_too_many():
+    events = [event("B", "confirmed"), event("B", "confirmed")]
+    assert scenario.event_differences(WANTED, events) == [
+        "P1 B image_mismatch confirmed: event not expected"
+    ]
+
+
+def mail(to: str, attachments: int = 1) -> dict:
+    return {"to": [to], "subject": "List", "attachments": attachments, "created": ""}
+
+
+LISTS = [
+    {"to": "a@partner.example", "attachments": 1},
+    {"to": "b@partner.example", "attachments": 1},
+]
+
+
+def test_expected_mails_were_sent():
+    mails = [mail("b@partner.example"), mail("a@partner.example")]
+    assert scenario.mail_differences(LISTS, mails) == []
+
+
+def test_missing_unexpected_and_bare_mails_are_differences():
+    mails = [mail("a@partner.example", attachments=0), mail("manager@shop.example", 0)]
+    assert sorted(scenario.mail_differences(LISTS, mails)) == [
+        "a@partner.example: e-mail with 0 attachments not expected",
+        "a@partner.example: e-mail with 1 attachments not sent",
+        "b@partner.example: e-mail with 1 attachments not sent",
+        "manager@shop.example: e-mail with 0 attachments not expected",
+    ]
+
+
+def test_step_without_mails_expects_none():
+    assert scenario.mail_differences([], [mail("a@partner.example")]) == [
+        "a@partner.example: e-mail with 1 attachments not expected"
+    ]
+
+
+def sent(row_id: int, state: str, updated_at: str = "2026-11-27T07:00:00Z") -> dict:
+    return {**finding(row_id, "B", state), "updated_at": updated_at}
+
+
+def test_waiving_and_undoing_keep_the_time_of_sending():
+    then = [sent(1, "sent_to_partner")]
+    assert scenario.sending_differences(then, [sent(1, "waived")]) == []
+    assert scenario.sending_differences(then, [sent(1, "sent_to_partner")]) == []
+
+
+def test_changed_time_of_sending_is_a_difference():
+    then = [sent(1, "sent_to_partner")]
+    [difference] = scenario.sending_differences(then, [sent(1, "waived", "2026-11-27T09:00:00Z")])
+    assert difference == (
+        "P1 B: image_mismatch was sent at 2026-11-27T07:00:00Z, now says 2026-11-27T09:00:00Z"
+    )
+
+
+def test_findings_that_were_not_or_are_no_longer_with_the_partner_may_change():
+    then = [sent(1, "confirmed"), sent(2, "sent_to_partner")]
+    now = [sent(1, "sent_to_partner", "later"), sent(2, "resolved", "later"), sent(3, "waived")]
+    assert scenario.sending_differences(then, now) == []
+
+
+def test_latest_snapshot_of_a_step_is_read(tmp_path):
+    (tmp_path / "20261127T100000Z-3-partner-lists.json").write_text('{"step": "old"}')
+    (tmp_path / "20261127T110000Z-3-partner-lists.json").write_text('{"step": "new"}')
+    (tmp_path / "20261127T120000Z-2-decisions.json").write_text('{"step": "other"}')
+    assert scenario.latest_snapshot(tmp_path, "3-partner-lists") == {"step": "new"}
+    with pytest.raises(SystemExit, match="no snapshot of 5-undo"):
+        scenario.latest_snapshot(tmp_path, "5-undo")
+
+
 def test_snapshot_keeps_the_tables_the_differences_and_the_answer_key(tmp_path, monkeypatch):
     answers = {"git rev-parse HEAD": "abc123", "git status --porcelain": " M workflows/x.json"}
     monkeypatch.setattr(scenario, "git", lambda *args: answers["git " + " ".join(args)])
@@ -111,6 +243,20 @@ def test_snapshot_keeps_the_tables_the_differences_and_the_answer_key(tmp_path, 
     assert saved["answer_key"] == [{"product_id": "A", "defect": None}]
     assert saved["tables"] == {"runs": [run()]}
     assert scenario.snapshot("s", {}, [], tmp_path / "none.json", now)["answer_key"] is None
+
+
+def test_each_step_sends_the_decisions_its_events_name():
+    made = {"hold": "confirmed", "waive": "waived", "undo": "decision_undone"}
+    earlier = []
+    for path in sorted(Path("data/scenario").glob("*.json")):
+        step = json.loads(path.read_text())
+        events = step.get("reviewer_events", [])
+        new = [e for e in events if e not in earlier and e["finding"]]
+        sent = [
+            (d["product_id"], d["type"], made[d["decision"]]) for d in step.get("decisions", [])
+        ]
+        assert [(e["product_id"], e["finding"], e["event"]) for e in new] == sent, path
+        earlier = events
 
 
 def test_expected_outcomes_of_the_steps_add_up():

@@ -58,6 +58,12 @@ digest:
 # in data/scenario and saved to out/scenario.
 scenario:
 	$(MAKE) data reset-state intake
-	uv run python -m product_feed_gate.scenario data/scenario/first-intake.json
+	uv run python -m product_feed_gate.scenario \
+		data/scenario/1-first-intake.json \
+		data/scenario/2-decisions.json \
+		data/scenario/3-partner-lists.json \
+		data/scenario/4-publish-as-it-is.json \
+		data/scenario/5-undo.json \
+		data/scenario/6-corrections.json
 
 include ci.mk

@@ -1,22 +1,125 @@
-"""Compares the data tables in n8n with the outcome a step of the demo scenario should leave.
+"""Plays a step of the demo scenario and compares the data tables in n8n with its outcome.
 
-Saves the tables as they were, so the step can be read after the next reset empties them.
+A step file names what happens in the step, if anything (the partner's corrected feed, the
+reviewer's decisions, the workflows to run), and the tables the step should leave. The tables
+are saved as they were, so the step can be read after the next reset.
 """
 
 import argparse
+import base64
+import http.client
 import json
+import os
 import subprocess
 import sys
+import urllib.parse
+import urllib.request
+from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
+from http import HTTPStatus
 from pathlib import Path
 
-from product_feed_gate import n8n_setup
+from product_feed_gate import generate, n8n_setup
 
 # The tables an intake and the decisions after it write to.
 STATE = ("products", "findings", "runs", "model_calls", "events")
 # What an intake does with a product it pulled: exactly one of these.
 OUTCOMES = ("unchanged", "held_by_rules", "held_by_model", "accepted")
 SAME_FINDING = ("partner_id", "product_id", "type")
+# Who writes events besides people.
+WORKFLOWS = ("rules", "model", "intake", "partner-lists")
+REVIEWER_EVENT = ("partner_id", "product_id", "finding", "event")
+
+# Sends one decision on a finding, by its row id, and returns the HTTP status.
+Post = Callable[[str, str], int]
+
+
+def post_decision(finding_id: str, decision: str) -> int:
+    """Sends the decision as the form of the review page does."""
+    login = f"{os.environ['REVIEW_USER']}:{os.environ['REVIEW_PASSWORD']}"
+    connection = http.client.HTTPConnection("localhost", int(os.environ.get("N8N_PORT", "5678")))
+    connection.request(
+        "POST",
+        "/webhook/review",
+        urllib.parse.urlencode({"finding": finding_id, "decision": decision}),
+        {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Authorization": "Basic " + base64.b64encode(login.encode()).decode(),
+        },
+    )
+    status = connection.getresponse().status
+    connection.close()
+    return status
+
+
+def decide(decisions: list[dict], findings: list[dict], post: Post) -> list[str]:
+    """Sends the decisions; a line for each that could not be sent or was not accepted."""
+    differences = []
+    for want in decisions:
+        name = f"{want['partner_id']} {want['product_id']}: {want['decision']} {want['type']}"
+        matching = [f for f in findings if all(f[k] == want[k] for k in SAME_FINDING)]
+        if not matching:
+            differences.append(f"{name}: no such finding")
+            continue
+        # A product checked again has a finding for each version; the decision is on the latest.
+        finding = max(matching, key=lambda f: f["created_at"])
+        status = post(str(finding["id"]), want["decision"])
+        # The page answers a saved decision by sending the browser back to itself.
+        if status != HTTPStatus.SEE_OTHER:
+            differences.append(f"{name}: answered {status}")
+    return differences
+
+
+def event_differences(expected: list[dict], events: list[dict]) -> list[str]:
+    """Events written by people that are not the expected ones, and expected ones not written."""
+    written = Counter(
+        tuple(e[k] for k in REVIEWER_EVENT) for e in events if e["actor"] not in WORKFLOWS
+    )
+    wanted = Counter(tuple(e[k] for k in REVIEWER_EVENT) for e in expected)
+    return [
+        *(f"{' '.join(e)}: event not written by a reviewer" for e in (wanted - written).elements()),
+        *(f"{' '.join(e)}: event not expected" for e in (written - wanted).elements()),
+    ]
+
+
+def run_workflow(name: str) -> int:
+    """Starts a workflow as its make target does, waits for it and returns the HTTP status."""
+    connection = http.client.HTTPConnection("localhost", int(os.environ.get("N8N_PORT", "5678")))
+    connection.request("POST", f"/webhook/{name}")
+    status = connection.getresponse().status
+    connection.close()
+    return status
+
+
+def mails_since(start: datetime) -> list[dict]:
+    """E-mails the mail catcher got from the start of the step on."""
+    port = os.environ.get("MAILPIT_PORT", "8025")
+    with urllib.request.urlopen(f"http://localhost:{port}/api/v1/messages?limit=200") as response:
+        messages = json.load(response)["messages"]
+    return [
+        {
+            "to": [to["Address"] for to in m["To"]],
+            "subject": m["Subject"],
+            "attachments": m["Attachments"],
+            "created": m["Created"],
+        }
+        for m in messages
+        if datetime.fromisoformat(m["Created"]) >= start
+    ]
+
+
+def mail_differences(expected: list[dict], mails: list[dict]) -> list[str]:
+    """E-mails of the step that were not expected, and expected ones that were not sent."""
+    sent = Counter((to, m["attachments"]) for m in mails for to in m["to"])
+    wanted = Counter((m["to"], m["attachments"]) for m in expected)
+    return [
+        *(f"{to}: e-mail with {n} attachments not sent" for to, n in (wanted - sent).elements()),
+        *(
+            f"{to}: e-mail with {n} attachments not expected"
+            for to, n in (sent - wanted).elements()
+        ),
+    ]
 
 
 def product_differences(expected: list[dict], products: list[dict], findings: list[dict]) -> list:
@@ -75,6 +178,28 @@ def run_differences(expected: dict, runs: list[dict]) -> list[str]:
     return differences
 
 
+def sending_differences(then: list[dict], now: list[dict]) -> list[str]:
+    """Findings the partner already had whose time of sending is not what it was."""
+    with_partner = ("sent_to_partner", "waived")
+    before = {f["id"]: f for f in then if f["state"] in with_partner}
+    return [
+        f"{f['partner_id']} {f['product_id']}: {f['type']} was sent at "
+        f"{before[f['id']]['updated_at']}, now says {f['updated_at']}"
+        for f in now
+        if f["id"] in before
+        and f["state"] in with_partner
+        and f["updated_at"] != before[f["id"]]["updated_at"]
+    ]
+
+
+def latest_snapshot(folder: Path, step: str) -> dict:
+    """The tables as the last run of an earlier step left them."""
+    saved = sorted(folder.glob(f"*-{step}.json"))
+    if not saved:
+        raise SystemExit(f"no snapshot of {step} in {folder}: run that step first")
+    return json.loads(saved[-1].read_text())
+
+
 def git(*args: str) -> str:
     return subprocess.run(
         ["git", *args], capture_output=True, text=True, check=True
@@ -97,29 +222,53 @@ def snapshot(step: str, tables: dict, differences: list[str], answer_key: Path, 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("expected", type=Path, help="JSON with the expected outcome of the step")
+    parser.add_argument("steps", type=Path, nargs="+", help="step files, in the order to play")
     parser.add_argument("--save", type=Path, default=Path("out/scenario"), help="snapshot folder")
     parser.add_argument("--answer-key", type=Path, default=Path("out/feed/answer_key.json"))
     args = parser.parse_args(argv)
-    expected = json.loads(args.expected.read_text())
+    # One sign-in for all the steps: n8n limits how often an account may sign in.
     n8n, project_id = n8n_setup.connect()
+    for step in args.steps:
+        play(step, n8n, project_id, args.save, args.answer_key)
+
+
+def play(step: Path, n8n: n8n_setup.N8n, project_id: str, save: Path, answer_key: Path) -> None:
+    """Plays one step and stops the scenario when the tables are not what it should leave."""
+    expected = json.loads(step.read_text())
+    start = datetime.now(UTC)
+    if feed := expected.get("feed"):
+        generate.main([feed["set"], "--corrections", feed["corrections"]])
+    not_done = decide(
+        expected.get("decisions", []), n8n_setup.rows(n8n, project_id, "findings"), post_decision
+    )
+    for name in expected.get("workflows", []):
+        status = run_workflow(name)
+        if status != HTTPStatus.OK:
+            not_done.append(f"{name}: answered {status}")
     tables = {name: n8n_setup.rows(n8n, project_id, name) for name in STATE}
+    mails = mails_since(start)
     differences = [
+        *not_done,
         *product_differences(expected["products"], tables["products"], tables["findings"]),
         *supersession_differences(tables["findings"]),
         *run_differences(expected["run"], tables["runs"]),
+        *event_differences(expected.get("reviewer_events", []), tables["events"]),
+        *mail_differences(expected.get("mails", []), mails),
     ]
+    if earlier := expected.get("sent_as_in"):
+        sent = latest_snapshot(save, earlier)["tables"]["findings"]
+        differences += sending_differences(sent, tables["findings"])
     now = datetime.now(UTC)
-    saved = args.save / f"{now:%Y%m%dT%H%M%SZ}-{args.expected.stem}.json"
+    saved = save / f"{now:%Y%m%dT%H%M%SZ}-{step.stem}.json"
     saved.parent.mkdir(parents=True, exist_ok=True)
-    content = snapshot(args.expected.stem, tables, differences, args.answer_key, now)
+    content = snapshot(step.stem, {**tables, "mails": mails}, differences, answer_key, now)
     saved.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n")
     print(f"tables saved to {saved}")
     for difference in differences:
         print(difference)
     if differences:
         sys.exit(1)
-    print(f"tables match {args.expected}")
+    print(f"tables match {step}")
 
 
 if __name__ == "__main__":
