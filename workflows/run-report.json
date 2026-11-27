@@ -1,0 +1,389 @@
+{
+  "id": "runreport001",
+  "name": "run-report",
+  "nodes": [
+    {
+      "id": "f6000000-0000-4000-8000-000000000001",
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "f6000000-0000-4000-8000-000000000002",
+      "name": "Read events",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "events"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "run_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.run_id }}"
+            }
+          ]
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f6000000-0000-4000-8000-000000000003",
+      "name": "Outcomes",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "held_by_rules",
+              "name": "held_by_rules",
+              "value": "={{ $json.entity === 'product' && $json.event === 'held' && $json.actor === 'rules' ? 1 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "held_by_model",
+              "name": "held_by_model",
+              "value": "={{ $json.entity === 'product' && $json.event === 'held' && $json.actor === 'model' ? 1 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "accepted",
+              "name": "accepted",
+              "value": "={{ $json.entity === 'product' && $json.event === 'accepted' ? 1 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "check_failed",
+              "name": "check_failed",
+              "value": "={{ $json.entity === 'finding' && $json.event === 'created' && ($json.finding ?? '').startsWith('model_') ? 1 : 0 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "f6000000-0000-4000-8000-000000000004",
+      "name": "Totals",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "sum",
+              "field": "held_by_rules"
+            },
+            {
+              "aggregation": "sum",
+              "field": "held_by_model"
+            },
+            {
+              "aggregation": "sum",
+              "field": "accepted"
+            },
+            {
+              "aggregation": "sum",
+              "field": "check_failed"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f6000000-0000-4000-8000-000000000005",
+      "name": "Run",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "run_id",
+              "name": "run_id",
+              "value": "={{ $('When called by another workflow').first().json.run_id }}",
+              "type": "string"
+            },
+            {
+              "id": "started_at",
+              "name": "started_at",
+              "value": "={{ $('When called by another workflow').first().json.started_at }}",
+              "type": "string"
+            },
+            {
+              "id": "finished_at",
+              "name": "finished_at",
+              "value": "={{ $now.toUTC().toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "pulled",
+              "name": "pulled",
+              "value": "={{ $('When called by another workflow').first().json.pulled }}",
+              "type": "number"
+            },
+            {
+              "id": "unchanged",
+              "name": "unchanged",
+              "value": "={{ $('When called by another workflow').first().json.pulled - $json.sum_held_by_rules - $json.sum_held_by_model - $json.sum_accepted }}",
+              "type": "number"
+            },
+            {
+              "id": "held_by_rules",
+              "name": "held_by_rules",
+              "value": "={{ $json.sum_held_by_rules }}",
+              "type": "number"
+            },
+            {
+              "id": "held_by_model",
+              "name": "held_by_model",
+              "value": "={{ $json.sum_held_by_model }}",
+              "type": "number"
+            },
+            {
+              "id": "accepted",
+              "name": "accepted",
+              "value": "={{ $json.sum_accepted }}",
+              "type": "number"
+            },
+            {
+              "id": "check_failed",
+              "name": "check_failed",
+              "value": "={{ $json.sum_check_failed }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "f6000000-0000-4000-8000-000000000006",
+      "name": "Save run",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "runs"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "run_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.run_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $json.run_id }}",
+            "started_at": "={{ $json.started_at }}",
+            "finished_at": "={{ $json.finished_at }}",
+            "pulled": "={{ $json.pulled }}",
+            "unchanged": "={{ $json.unchanged }}",
+            "held_by_rules": "={{ $json.held_by_rules }}",
+            "held_by_model": "={{ $json.held_by_model }}",
+            "accepted": "={{ $json.accepted }}",
+            "check_failed": "={{ $json.check_failed }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "started_at",
+              "displayName": "started_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "finished_at",
+              "displayName": "finished_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pulled",
+              "displayName": "pulled",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "unchanged",
+              "displayName": "unchanged",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "held_by_rules",
+              "displayName": "held_by_rules",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "held_by_model",
+              "displayName": "held_by_model",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "accepted",
+              "displayName": "accepted",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "check_failed",
+              "displayName": "check_failed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Read events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read events": {
+      "main": [
+        [
+          {
+            "node": "Outcomes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outcomes": {
+      "main": [
+        [
+          {
+            "node": "Totals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Totals": {
+      "main": [
+        [
+          {
+            "node": "Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run": {
+      "main": [
+        [
+          {
+            "node": "Save run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

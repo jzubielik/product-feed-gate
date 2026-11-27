@@ -60,10 +60,9 @@ TABLES = {
         "pulled:number",
         "unchanged:number",
         "held_by_rules:number",
-        "checked_by_model:number",
+        "held_by_model:number",
         "accepted:number",
-        "held:number",
-        "errors:number",
+        "check_failed:number",
     ],
     "events": [
         "at",
