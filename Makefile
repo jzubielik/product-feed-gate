@@ -3,7 +3,7 @@ export
 
 SET ?= demo
 
-.PHONY: up down logs reset reset-state fetch categories data corrections intake partner-lists
+.PHONY: up down logs reset reset-state fetch categories data corrections intake partner-lists digest
 
 up:
 	@test -f .env || { echo "copy .env.example to .env and fill it in"; exit 1; }
@@ -48,5 +48,10 @@ intake:
 partner-lists:
 	curl -sf -X POST http://localhost:$${N8N_PORT:-5678}/webhook/partner-lists
 	@echo "partner lists sent, see http://localhost:$${MAILPIT_PORT:-8025}"
+
+# E-mails every partner manager the state of their partners now, as the morning schedule does.
+digest:
+	curl -sf -X POST http://localhost:$${N8N_PORT:-5678}/webhook/daily-digest
+	@echo "digest sent, see http://localhost:$${MAILPIT_PORT:-8025}"
 
 include ci.mk

@@ -1,0 +1,848 @@
+{
+  "id": "dailydigest001",
+  "name": "daily-digest",
+  "nodes": [
+    {
+      "id": "f5000000-0000-4000-8000-000000000001",
+      "name": "Every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 7,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000002",
+      "name": "Run via webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "b0000000-0000-4000-8000-000000000005",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "daily-digest",
+        "responseMode": "lastNode",
+        "options": {},
+        "responseData": "noData"
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000003",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "since",
+              "name": "since",
+              "value": "={{ $now.minus({ hours: 24 }).toUTC().toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "review_url",
+              "name": "review_url",
+              "value": "http://localhost:5678/webhook/review",
+              "type": "string"
+            },
+            {
+              "id": "from",
+              "name": "from",
+              "value": "catalogue-quality@shop.example",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000004",
+      "name": "Read findings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        -100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "findings"
+        },
+        "returnAll": true,
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "state",
+              "condition": "eq",
+              "keyValue": "needs_review"
+            },
+            {
+              "keyName": "state",
+              "condition": "eq",
+              "keyValue": "confirmed"
+            },
+            {
+              "keyName": "state",
+              "condition": "eq",
+              "keyValue": "sent_to_partner"
+            },
+            {
+              "keyName": "updated_at",
+              "condition": "gte",
+              "keyValue": "={{ $('Settings').first().json.since }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000005",
+      "name": "Read events",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "events"
+        },
+        "returnAll": true,
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "event",
+              "condition": "eq",
+              "keyValue": "sent_to_partner"
+            },
+            {
+              "keyName": "at",
+              "condition": "gte",
+              "keyValue": "={{ $('Settings').first().json.since }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000006",
+      "name": "Read partners",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "partners"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000007",
+      "name": "Flags",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "partner_id",
+              "name": "partner_id",
+              "value": "={{ $json.partner_id }}",
+              "type": "string"
+            },
+            {
+              "id": "waiting",
+              "name": "waiting",
+              "value": "={{ $json.state === 'needs_review' ? 1 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "waiting_since",
+              "name": "waiting_since",
+              "value": "={{ $json.state === 'needs_review' ? $json.created_at : null }}",
+              "type": "string"
+            },
+            {
+              "id": "to_send",
+              "name": "to_send",
+              "value": "={{ $json.state === 'confirmed' && !$json.type.startsWith('model_') ? 1 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "with_partner",
+              "name": "with_partner",
+              "value": "={{ $json.state === 'sent_to_partner' ? 1 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "with_partner_since",
+              "name": "with_partner_since",
+              "value": "={{ $json.state === 'sent_to_partner' ? $json.updated_at : null }}",
+              "type": "string"
+            },
+            {
+              "id": "fixed",
+              "name": "fixed",
+              "value": "={{ $json.state === 'resolved' && $json.updated_at >= $('Settings').first().json.since ? 1 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "repeated",
+              "name": "repeated",
+              "value": "={{ $json.state === 'superseded' && $json.updated_at >= $('Settings').first().json.since ? 1 : 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "model_failed",
+              "name": "model_failed",
+              "value": "={{ $json.type.startsWith('model_') && $json.created_at >= $('Settings').first().json.since ? 1 : 0 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000008",
+      "name": "Findings per partner",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "sum",
+              "field": "waiting"
+            },
+            {
+              "aggregation": "min",
+              "field": "waiting_since"
+            },
+            {
+              "aggregation": "sum",
+              "field": "to_send"
+            },
+            {
+              "aggregation": "sum",
+              "field": "with_partner"
+            },
+            {
+              "aggregation": "min",
+              "field": "with_partner_since"
+            },
+            {
+              "aggregation": "sum",
+              "field": "fixed"
+            },
+            {
+              "aggregation": "sum",
+              "field": "repeated"
+            },
+            {
+              "aggregation": "sum",
+              "field": "model_failed"
+            }
+          ]
+        },
+        "fieldsToSplitBy": "partner_id",
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000010",
+      "name": "Sent per partner",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "count",
+              "field": "event"
+            }
+          ]
+        },
+        "fieldsToSplitBy": "partner_id",
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000011",
+      "name": "Partners with findings",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1100,
+        200
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByFields",
+        "fieldsToMatchString": "partner_id",
+        "joinMode": "enrichInput1",
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000012",
+      "name": "Partners with sent",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1320,
+        200
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByFields",
+        "fieldsToMatchString": "partner_id",
+        "joinMode": "enrichInput1",
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000013",
+      "name": "Numbers",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1540,
+        200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "partner_id",
+              "name": "partner_id",
+              "value": "={{ $json.partner_id }}",
+              "type": "string"
+            },
+            {
+              "id": "name",
+              "name": "name",
+              "value": "={{ $json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "manager_email",
+              "name": "manager_email",
+              "value": "={{ $json.manager_email }}",
+              "type": "string"
+            },
+            {
+              "id": "waiting",
+              "name": "waiting",
+              "value": "={{ $json.sum_waiting ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "waiting_since",
+              "name": "waiting_since",
+              "value": "={{ $json.min_waiting_since ?? null }}",
+              "type": "string"
+            },
+            {
+              "id": "to_send",
+              "name": "to_send",
+              "value": "={{ $json.sum_to_send ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "with_partner",
+              "name": "with_partner",
+              "value": "={{ $json.sum_with_partner ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "with_partner_since",
+              "name": "with_partner_since",
+              "value": "={{ $json.min_with_partner_since ?? null }}",
+              "type": "string"
+            },
+            {
+              "id": "sent",
+              "name": "sent",
+              "value": "={{ $json.count_event ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "fixed",
+              "name": "fixed",
+              "value": "={{ $json.sum_fixed ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "repeated",
+              "name": "repeated",
+              "value": "={{ $json.sum_repeated ?? 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "model_failed",
+              "name": "model_failed",
+              "value": "={{ $json.sum_model_failed ?? 0 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000014",
+      "name": "Something to report",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "any",
+              "leftValue": "={{ $json.waiting + $json.to_send + $json.with_partner + $json.sent + $json.fixed + $json.repeated + $json.model_failed }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000015",
+      "name": "Rows",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1980,
+        200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "age_h",
+              "name": "age_h",
+              "value": "={{ $json.waiting_since ? Math.floor($now.diff(DateTime.fromISO($json.waiting_since), 'hours').hours) : null }}",
+              "type": "number"
+            },
+            {
+              "id": "partner_age_h",
+              "name": "partner_age_h",
+              "value": "={{ $json.with_partner_since ? Math.floor($now.diff(DateTime.fromISO($json.with_partner_since), 'hours').hours) : null }}",
+              "type": "number"
+            },
+            {
+              "id": "row",
+              "name": "row",
+              "type": "object",
+              "value": "={{ { name: $json.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), link: $('Settings').first().json.review_url + '?partner=' + encodeURIComponent($json.partner_id), age_h: $json.waiting_since ? Math.floor($now.diff(DateTime.fromISO($json.waiting_since), 'hours').hours) : null, partner_age_h: $json.with_partner_since ? Math.floor($now.diff(DateTime.fromISO($json.with_partner_since), 'hours').hours) : null, waiting: $json.waiting, to_send: $json.to_send, with_partner: $json.with_partner, sent: $json.sent, fixed: $json.fixed, repeated: $json.repeated, model_failed: $json.model_failed } }}"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000019",
+      "name": "Most to decide first",
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        200
+      ],
+      "parameters": {
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "waiting",
+              "order": "descending"
+            },
+            {
+              "fieldName": "with_partner",
+              "order": "descending"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000016",
+      "name": "Per manager",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        2420,
+        200
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "sum",
+              "field": "waiting"
+            },
+            {
+              "aggregation": "max",
+              "field": "age_h"
+            },
+            {
+              "aggregation": "sum",
+              "field": "to_send"
+            },
+            {
+              "aggregation": "sum",
+              "field": "with_partner"
+            },
+            {
+              "aggregation": "max",
+              "field": "partner_age_h"
+            },
+            {
+              "aggregation": "sum",
+              "field": "sent"
+            },
+            {
+              "aggregation": "sum",
+              "field": "fixed"
+            },
+            {
+              "aggregation": "sum",
+              "field": "repeated"
+            },
+            {
+              "aggregation": "sum",
+              "field": "model_failed"
+            },
+            {
+              "aggregation": "append",
+              "field": "row"
+            }
+          ]
+        },
+        "fieldsToSplitBy": "manager_email",
+        "options": {}
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000017",
+      "name": "Digest",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        2640,
+        200
+      ],
+      "parameters": {
+        "operation": "generateHtmlTemplate",
+        "html": "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#1c1c1c;max-width:820px\">\n<h2 style=\"font-size:18px;margin:0 0 12px\">Catalogue checks this morning</h2>\n<p style=\"margin:0 0 4px\"><b>Now:</b> {{ $json.sum_waiting }} to decide{{ $json.max_age_h === null ? '' : ', the oldest waiting ' + ($json.max_age_h < 48 ? $json.max_age_h + ' h' : Math.floor($json.max_age_h / 24) + ' d') }} · {{ $json.sum_to_send }} to send to partners · {{ $json.sum_with_partner }} waiting for a partner's correction{{ $json.max_partner_age_h === null ? '' : ', the oldest for ' + ($json.max_partner_age_h < 48 ? $json.max_partner_age_h + ' h' : Math.floor($json.max_partner_age_h / 24) + ' d') }}</p>\n<p style=\"margin:0 0 16px\"><b>Last 24 hours:</b> {{ $json.sum_sent }} sent to partners · {{ $json.sum_fixed }} corrected · {{ $json.sum_repeated }} still wrong after a correction · {{ $json.sum_model_failed }} checks that did not run</p>\n<table cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px\">\n<tr style=\"text-align:right;border-bottom:1px solid #d9d9d9\"><th></th><th colspan=\"3\" style=\"text-align:center\">Now</th><th colspan=\"4\" style=\"text-align:center;border-left:1px solid #d9d9d9\">Last 24 hours</th></tr>\n<tr style=\"text-align:right;border-bottom:2px solid #1c1c1c\"><th style=\"text-align:left\">Partner</th><th>To decide</th><th>To send</th><th>Waiting for partner</th><th style=\"border-left:1px solid #d9d9d9\">Sent</th><th>Corrected</th><th>Still wrong</th><th>Checks not run</th></tr>\n{{ $json.appended_row.slice(0, 20).map((r) => `<tr style=\"text-align:right;border-bottom:1px solid #d9d9d9\"><td style=\"text-align:left\"><a href=\"${r.link}\">${r.name}</a></td><td>${r.waiting}${r.age_h === null ? '' : ' · ' + (r.age_h < 48 ? r.age_h + ' h' : Math.floor(r.age_h / 24) + ' d')}</td><td>${r.to_send}</td><td>${r.with_partner}${r.partner_age_h === null ? '' : ' · ' + (r.partner_age_h < 48 ? r.partner_age_h + ' h' : Math.floor(r.partner_age_h / 24) + ' d')}</td><td style=\"border-left:1px solid #d9d9d9\">${r.sent}</td><td>${r.fixed}</td><td>${r.repeated}</td><td>${r.model_failed}</td></tr>`).join('\\n') }}\n</table>\n{{ $json.appended_row.length > 20 ? `<p style=\"margin:8px 0 0;color:#555\">and ${$json.appended_row.length - 20} more partners with fewer to decide; the figures above count all of them.</p>` : '' }}\n<p style=\"margin:16px 0 0\"><a href=\"{{ $('Settings').first().json.review_url }}\">Open the review page</a></p>\n</div>"
+      }
+    },
+    {
+      "id": "f5000000-0000-4000-8000-000000000018",
+      "name": "Send digest",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2860,
+        200
+      ],
+      "parameters": {
+        "fromEmail": "={{ $('Settings').first().json.from }}",
+        "toEmail": "={{ $('Per manager').item.json.manager_email }}",
+        "subject": "=Catalogue checks: {{ $('Per manager').item.json.sum_waiting }} to decide, {{ $('Per manager').item.json.sum_to_send }} to send",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "smtp001",
+          "name": "mail"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run via webhook": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read findings",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read events",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read partners",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read findings": {
+      "main": [
+        [
+          {
+            "node": "Flags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flags": {
+      "main": [
+        [
+          {
+            "node": "Findings per partner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read events": {
+      "main": [
+        [
+          {
+            "node": "Sent per partner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read partners": {
+      "main": [
+        [
+          {
+            "node": "Partners with findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Findings per partner": {
+      "main": [
+        [
+          {
+            "node": "Partners with findings",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Partners with findings": {
+      "main": [
+        [
+          {
+            "node": "Partners with sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sent per partner": {
+      "main": [
+        [
+          {
+            "node": "Partners with sent",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Partners with sent": {
+      "main": [
+        [
+          {
+            "node": "Numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Numbers": {
+      "main": [
+        [
+          {
+            "node": "Something to report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Something to report": {
+      "main": [
+        [
+          {
+            "node": "Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows": {
+      "main": [
+        [
+          {
+            "node": "Most to decide first",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Per manager": {
+      "main": [
+        [
+          {
+            "node": "Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Digest": {
+      "main": [
+        [
+          {
+            "node": "Send digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Most to decide first": {
+      "main": [
+        [
+          {
+            "node": "Per manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
