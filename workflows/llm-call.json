@@ -37,9 +37,9 @@
                 },
                 "conditions": [
                   {
-                    "id": "image_check",
+                    "id": "image_description",
                     "leftValue": "={{ $json.task }}",
-                    "rightValue": "image_check",
+                    "rightValue": "image_description",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -49,7 +49,31 @@
                 "combinator": "and"
               },
               "renameOutput": true,
-              "outputKey": "image_check"
+              "outputKey": "image_description"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "image_text_match",
+                    "leftValue": "={{ $json.task }}",
+                    "rightValue": "image_text_match",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "image_text_match"
             },
             {
               "conditions": {
@@ -105,24 +129,24 @@
       }
     },
     {
-      "id": "d0000000-0000-4000-8000-000000000003",
-      "name": "Image check",
+      "id": "d0000000-0000-4000-8000-000000000009",
+      "name": "Image description",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.9,
       "position": [
         660,
-        0
+        -300
       ],
       "onError": "continueErrorOutput",
       "parameters": {
         "promptType": "define",
-        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes  }) }}",
+        "text": "Describe the product in the image.",
         "hasOutputParser": true,
         "messages": {
           "messageValues": [
             {
               "type": "SystemMessagePromptTemplate",
-              "message": "You compare a product image with the product text of an online shop catalogue.\nThe text defines the product: it is what the seller sells and ships. The image only illustrates it and can be wrong.\nimage_verdict: \"match\" if the image shows the product described; \"mismatch\" if it shows a different product, or the described product in a different colour.\nmismatch_type: \"different_product\" or \"different_color\" for a mismatch, null for a match.\nconfidence: from 0 to 1. reason: one sentence."
+              "message": "You describe the product shown in an image from an online shop catalogue. You do not know what the seller says it is; describe only what is visible.\nkind: the kind of product, in one or two words, as specific as the image allows (for example \"ankle boots\", not \"footwear\"). Do not name a material, cut or brand that cannot be seen.\ncolour: the main colour or colours of the product.\ndescription: everything visible about the product, in full sentences: the items and how many, their parts and shape, colours and where they are, patterns, prints, logos and any readable text, packaging, and whether a person wears or holds the product."
             },
             {
               "type": "HumanMessagePromptTemplate",
@@ -134,8 +158,46 @@
       }
     },
     {
+      "id": "d0000000-0000-4000-8000-00000000000a",
+      "name": "Description answer",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        820,
+        -140
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"kind\": {\n      \"type\": \"string\"\n    },\n    \"colour\": {\n      \"type\": \"string\"\n    },\n    \"description\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"kind\",\n    \"colour\",\n    \"description\"\n  ]\n}"
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000003",
+      "name": "Image text match",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        660,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes, image: $json.image }) }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You compare the text of a product of an online shop catalogue with a description of its image, written by someone who saw only the image.\nThe text defines the product: it is what the seller sells and ships. The image only illustrates it and can be wrong.\nimage_verdict: \"match\" if the image description can be the product in the text; \"mismatch\" if it describes a different product, or the same product in a different colour. A detail that only one of the two mentions is not a mismatch. A material named in the image description is a guess and is not a mismatch.\nmismatch_type: \"different_product\" or \"different_color\" for a mismatch, null for a match.\nconfidence: from 0 to 1. reason: one sentence."
+            }
+          ]
+        }
+      }
+    },
+    {
       "id": "d0000000-0000-4000-8000-000000000004",
-      "name": "Image answer",
+      "name": "Match answer",
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.3,
       "position": [
@@ -158,11 +220,11 @@
       ],
       "onError": "continueErrorOutput",
       "parameters": {
-        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes , category: $json.product.category, siblings: $json.siblings }) }}",
+        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes, category: $json.product.category, siblings: $json.siblings, image_kind: $json.image_kind }) }}",
         "schemaType": "manual",
         "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"product_kind\": {\n      \"type\": \"string\"\n    },\n    \"parent_kind\": {\n      \"type\": \"string\"\n    },\n    \"naming_sibling\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\"\n    },\n    \"category_verdict\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"ok\",\n        \"suspicious\",\n        \"insufficient_data\"\n      ]\n    },\n    \"confidence\": {\n      \"type\": \"number\"\n    }\n  },\n  \"required\": [\n    \"product_kind\",\n    \"parent_kind\",\n    \"naming_sibling\",\n    \"reason\",\n    \"category_verdict\",\n    \"confidence\"\n  ]\n}",
         "options": {
-          "systemPromptTemplate": "You check whether a product of an online shop catalogue was put in a wrong category by its seller.\nYou get the product's name, description, brand, the category path the seller assigned, and \"siblings\": the other categories under the same parent.\nA category is wrong in two cases only: the product is a different kind of product than the parent category holds; or one of the siblings names this product, so it belongs there instead. Material, cut, style, colour, fit and audience alone do not make a category wrong when no sibling names the product.\nMost products are in the right category. Every \"suspicious\" costs a person's time, so answer \"suspicious\" only in those two cases.\nFill the fields in this order:\nproduct_kind: the general kind of product, in one or two words, without material, cut, style, colour or brand (for example \"boots\", not \"leather hiking boots\").\nparent_kind: the general kind of products held by the category one level above the last part of the path.\nnaming_sibling: the sibling whose name is this product's own name or type (for a rain boot: \"Rain Boots\"), or null when none is.\nreason: one sentence.\ncategory_verdict: \"suspicious\" when product_kind is not of parent_kind or naming_sibling is not null; otherwise \"ok\"; \"insufficient_data\" if the text does not say what the product is.\nconfidence: from 0 to 1."
+          "systemPromptTemplate": "You check whether a product of an online shop catalogue was put in a wrong category by its seller.\nYou get the product's name, description, brand, the category path the seller assigned, and \"siblings\": the other categories under the same parent.\nA category is wrong in two cases only: the product is a different kind of product than the parent category holds; or one of the siblings names this product, so it belongs there instead. Material, cut, style, colour, fit and audience alone do not make a category wrong when no sibling names the product.\nMost products are in the right category. Every \"suspicious\" costs a person's time, so answer \"suspicious\" only in those two cases.\nFill the fields in this order:\nproduct_kind: the general kind of product, in one or two words, without material, cut, style, colour or brand (for example \"boots\", not \"leather hiking boots\").\nYou may also get \"image_kind\": the kind of product seen in its image. When the text names the product more generally than image_kind and does not conflict with it, use image_kind as product_kind.\nparent_kind: the general kind of products held by the category one level above the last part of the path.\nnaming_sibling: the sibling whose name is this product's own name or type (for a rain boot: \"Rain Boots\"), or null when none is.\nreason: one sentence.\ncategory_verdict: \"suspicious\" when product_kind is not of parent_kind or naming_sibling is not null; otherwise \"ok\"; \"insufficient_data\" if the text does not say what the product is.\nconfidence: from 0 to 1."
         }
       }
     },
@@ -222,7 +284,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const request = $('When called by another workflow').item.json;\nconst answer = $json;\nconst oneOf = (value, allowed) => allowed.includes(value);\nconst scored = (r) =>\n  typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 && typeof r.reason === 'string';\n\nconst VALID = {\n  image_check: (r) =>\n    oneOf(r.image_verdict, ['match', 'mismatch']) &&\n    (r.image_verdict === 'mismatch'\n      ? oneOf(r.mismatch_type, ['different_product', 'different_color'])\n      : r.mismatch_type === null) &&\n    scored(r),\n  category_check: (r) =>\n    oneOf(r.category_verdict, ['ok', 'suspicious', 'insufficient_data']) &&\n    (r.naming_sibling === null || oneOf(r.naming_sibling, request.siblings ?? [])) &&\n    scored(r),\n  category_suggestion: (r) =>\n    oneOf(r.suggested_category, request.categories ?? []) && typeof r.reason === 'string',\n};\n// The message the output parser gives when the model's answer is not the JSON asked for.\nconst UNPARSED = \"Model output doesn't fit required format\";\n\n// Raised by hand with every change of a prompt or schema in this workflow.\nconst PROMPT_VERSION = '1';\nconst call = {\n  task: request.task,\n  product: request.product,\n  run_id: request.run_id,\n  prompt_version: PROMPT_VERSION,\n  execution_id: $execution.id,\n};\nconst result = answer.output;\nif (result && typeof result === 'object' && VALID[request.task](result)) {\n  return { json: { ...call, status: 'ok', result } };\n}\nif (result !== undefined || answer.error === UNPARSED) {\n  return { json: { ...call, status: 'invalid_response', result: null, answer: result ?? answer.error } };\n}\nreturn { json: { ...call, status: 'failed', result: null, error: String(answer.error ?? 'no answer') } };"
+        "jsCode": "const request = $('When called by another workflow').item.json;\nconst answer = $json;\nconst oneOf = (value, allowed) => allowed.includes(value);\nconst scored = (r) =>\n  typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 && typeof r.reason === 'string';\n\nconst filled = (value) => typeof value === 'string' && value.trim() !== '';\n\nconst VALID = {\n  image_description: (r) => filled(r.kind) && filled(r.colour) && filled(r.description),\n  image_text_match: (r) =>\n    oneOf(r.image_verdict, ['match', 'mismatch']) &&\n    (r.image_verdict === 'mismatch'\n      ? oneOf(r.mismatch_type, ['different_product', 'different_color'])\n      : r.mismatch_type === null) &&\n    scored(r),\n  category_check: (r) =>\n    oneOf(r.category_verdict, ['ok', 'suspicious', 'insufficient_data']) &&\n    (r.naming_sibling === null || oneOf(r.naming_sibling, request.siblings ?? [])) &&\n    scored(r),\n  category_suggestion: (r) =>\n    oneOf(r.suggested_category, request.categories ?? []) && typeof r.reason === 'string',\n};\n// The message the output parser gives when the model's answer is not the JSON asked for.\nconst UNPARSED = \"Model output doesn't fit required format\";\n\n// Raised by hand with every change of a prompt or schema in this workflow.\nconst PROMPT_VERSION = '2';\nconst call = {\n  task: request.task,\n  product: request.product,\n  run_id: request.run_id,\n  prompt_version: PROMPT_VERSION,\n  execution_id: $execution.id,\n};\nconst result = answer.output;\nif (result && typeof result === 'object' && VALID[request.task](result)) {\n  return { json: { ...call, status: 'ok', result } };\n}\nif (result !== undefined || answer.error === UNPARSED) {\n  return { json: { ...call, status: 'invalid_response', result: null, answer: result ?? answer.error } };\n}\nreturn { json: { ...call, status: 'failed', result: null, error: String(answer.error ?? 'no answer') } };"
       }
     }
   ],
@@ -242,7 +304,14 @@
       "main": [
         [
           {
-            "node": "Image check",
+            "node": "Image description",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Image text match",
             "type": "main",
             "index": 0
           }
@@ -267,7 +336,12 @@
       "ai_languageModel": [
         [
           {
-            "node": "Image check",
+            "node": "Image description",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Image text match",
             "type": "ai_languageModel",
             "index": 0
           },
@@ -284,18 +358,47 @@
         ]
       ]
     },
-    "Image answer": {
+    "Description answer": {
       "ai_outputParser": [
         [
           {
-            "node": "Image check",
+            "node": "Image description",
             "type": "ai_outputParser",
             "index": 0
           }
         ]
       ]
     },
-    "Image check": {
+    "Match answer": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Image text match",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image description": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image text match": {
       "main": [
         [
           {

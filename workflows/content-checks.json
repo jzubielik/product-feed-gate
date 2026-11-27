@@ -609,21 +609,50 @@
       }
     },
     {
-      "id": "c0000000-0000-4000-8000-000000000015",
-      "name": "Check requests",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "id": "c0000000-0000-4000-8000-000000000027",
+      "name": "Description requests",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
         1980,
         300
       ],
       "parameters": {
-        "jsCode": "return $input.all().flatMap((item) => {\n  const product = item.json;\n  const run_id = product.run_id;\n  return [\n    { json: { run_id, task: 'image_check', product }, binary: item.binary },\n    // Without the image, so a wrong image cannot sway the category verdict.\n    { json: { run_id, task: 'category_check', product, siblings: product.siblings } },\n  ];\n});"
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1",
+              "name": "run_id",
+              "type": "string",
+              "value": "={{ $json.run_id }}"
+            },
+            {
+              "id": "d2",
+              "name": "task",
+              "type": "string",
+              "value": "image_description"
+            },
+            {
+              "id": "d3",
+              "name": "product",
+              "type": "object",
+              "value": "={{ $json }}"
+            },
+            {
+              "id": "d4",
+              "name": "image",
+              "type": "binary",
+              "value": "image"
+            }
+          ]
+        },
+        "options": {}
       }
     },
     {
-      "id": "c0000000-0000-4000-8000-000000000016",
-      "name": "Check content",
+      "id": "c0000000-0000-4000-8000-000000000028",
+      "name": "Describe images",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
@@ -642,12 +671,164 @@
       }
     },
     {
+      "id": "c0000000-0000-4000-8000-000000000029",
+      "name": "Described",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "i1",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000030",
+      "name": "Match requests",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2640,
+        200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "m1",
+              "name": "run_id",
+              "type": "string",
+              "value": "={{ $json.run_id }}"
+            },
+            {
+              "id": "m2",
+              "name": "task",
+              "type": "string",
+              "value": "image_text_match"
+            },
+            {
+              "id": "m3",
+              "name": "product",
+              "type": "object",
+              "value": "={{ $json.product }}"
+            },
+            {
+              "id": "m4",
+              "name": "image",
+              "type": "object",
+              "value": "={{ $json.result }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000031",
+      "name": "Match image",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2860,
+        200
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "llmcall001"
+        },
+        "mode": "each",
+        "options": {}
+      }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000032",
+      "name": "For category",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3080,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000015",
+      "name": "Category requests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const same = (a, b) => a.partner_id === b.partner_id && a.product_id === b.product_id;\nconst matches = $input\n  .all()\n  .map((item) => item.json)\n  .filter((call) => call.task === 'image_text_match');\n\nreturn $('Describe images')\n  .all()\n  .map(({ json: described }) => {\n    const product = described.product;\n    const match = matches.find((call) => same(call.product, product));\n    // An image of another product says nothing about the kind of the product sold.\n    const shows = match?.status === 'ok' && match.result.mismatch_type !== 'different_product';\n    const request = { run_id: product.run_id, task: 'category_check', product, siblings: product.siblings };\n    return { json: shows ? { ...request, image_kind: described.result.kind } : request };\n  });"
+      }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000016",
+      "name": "Check category",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3520,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "llmcall001"
+        },
+        "mode": "each",
+        "options": {}
+      }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000033",
+      "name": "All checks",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3740,
+        300
+      ],
+      "parameters": {
+        "numberInputs": 3
+      }
+    },
+    {
       "id": "c0000000-0000-4000-8000-000000000017",
       "name": "Record checks",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        2420,
+        3960,
         500
       ],
       "parameters": {
@@ -667,11 +848,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2420,
+        3960,
         300
       ],
       "parameters": {
-        "jsCode": "const now = new Date().toISOString();\nconst parentOf = (path) => (path.includes(' > ') ? path.slice(0, path.lastIndexOf(' > ')) : '');\n\nconst finding = (p, type, state, details, confidence = '') => ({\n  partner_id: p.partner_id,\n  product_id: p.product_id,\n  type,\n  source: 'model',\n  details: JSON.stringify(details),\n  confidence: String(confidence),\n  state,\n  decided_by: '',\n  decided_at: '',\n  content_hash: p.content_hash,\n  created_at: now,\n  updated_at: now,\n});\n\n// Calls of one product, by partner and product.\nconst partners = new Map();\nfor (const { json: call } of $input.all()) {\n  const p = call.product;\n  if (!partners.has(p.partner_id)) partners.set(p.partner_id, new Map());\n  const products = partners.get(p.partner_id);\n  if (!products.has(p.product_id)) products.set(p.product_id, { product: p, calls: [] });\n  products.get(p.product_id).calls.push(call);\n}\n\nreturn [...partners.values()].flatMap((products) =>\n  [...products.values()].map(({ product: p, calls }) => {\n    const findings = [];\n    const failed = calls.filter((c) => c.status === 'failed');\n    const invalid = calls.filter((c) => c.status === 'invalid_response');\n    if (failed.length) {\n      const details = failed.map((c) => ({ task: c.task, error: c.error }));\n      findings.push(finding(p, 'model_unavailable', 'needs_review', details));\n    }\n    if (invalid.length) {\n      const details = invalid.map((c) => ({ task: c.task, answer: c.answer }));\n      findings.push(finding(p, 'model_invalid_response', 'needs_review', details));\n    }\n    for (const { task, status, result } of calls) {\n      if (status !== 'ok') continue;\n      if (task === 'category_check' && result.category_verdict === 'suspicious') {\n        // A sibling that names the product is already the place to move it to.\n        const suggestion = result.naming_sibling\n          ? { suggested_category: [parentOf(p.category), result.naming_sibling].filter(Boolean).join(' > ') }\n          : {};\n        const details = { ...result, assigned_category: p.category, ...suggestion };\n        findings.push(finding(p, 'category_suspicious', 'needs_review', details, result.confidence));\n      }\n      if (task === 'category_check' && result.category_verdict === 'insufficient_data') {\n        findings.push(finding(p, 'insufficient_data', 'confirmed', result, result.confidence));\n      }\n      if (task === 'image_check' && result.image_verdict === 'mismatch') {\n        findings.push(finding(p, 'image_mismatch', 'needs_review', result, result.confidence));\n      }\n    }\n    return {\n      json: {\n        partner_id: p.partner_id,\n        product_id: p.product_id,\n        // Saved without its version when a check failed, so the next intake checks it again.\n        content_hash: failed.length || invalid.length ? '' : p.content_hash,\n        version: p.content_hash,\n        content: p.content,\n        run_id: p.run_id,\n        status: findings.length ? 'held' : 'accepted',\n        checked_by: 'model',\n        checked_at: now,\n        findings,\n      },\n    };\n  }),\n);"
+        "jsCode": "const now = new Date().toISOString();\nconst parentOf = (path) => (path.includes(' > ') ? path.slice(0, path.lastIndexOf(' > ')) : '');\n\nconst finding = (p, type, state, details, confidence = '') => ({\n  partner_id: p.partner_id,\n  product_id: p.product_id,\n  type,\n  source: 'model',\n  details: JSON.stringify(details),\n  confidence: String(confidence),\n  state,\n  decided_by: '',\n  decided_at: '',\n  content_hash: p.content_hash,\n  created_at: now,\n  updated_at: now,\n});\n\n// Calls of one product, by partner and product.\nconst partners = new Map();\nfor (const { json: call } of $input.all()) {\n  const p = call.product;\n  if (!partners.has(p.partner_id)) partners.set(p.partner_id, new Map());\n  const products = partners.get(p.partner_id);\n  if (!products.has(p.product_id)) products.set(p.product_id, { product: p, calls: [] });\n  products.get(p.product_id).calls.push(call);\n}\n\nreturn [...partners.values()].flatMap((products) =>\n  [...products.values()].map(({ product: p, calls }) => {\n    const findings = [];\n    const failed = calls.filter((c) => c.status === 'failed');\n    const invalid = calls.filter((c) => c.status === 'invalid_response');\n    if (failed.length) {\n      const details = failed.map((c) => ({ task: c.task, error: c.error }));\n      findings.push(finding(p, 'model_unavailable', 'needs_review', details));\n    }\n    if (invalid.length) {\n      const details = invalid.map((c) => ({ task: c.task, answer: c.answer }));\n      findings.push(finding(p, 'model_invalid_response', 'needs_review', details));\n    }\n    for (const { task, status, result } of calls) {\n      if (status !== 'ok') continue;\n      if (task === 'category_check' && result.category_verdict === 'suspicious') {\n        // A sibling that names the product is already the place to move it to.\n        const suggestion = result.naming_sibling\n          ? { suggested_category: [parentOf(p.category), result.naming_sibling].filter(Boolean).join(' > ') }\n          : {};\n        const details = { ...result, assigned_category: p.category, ...suggestion };\n        findings.push(finding(p, 'category_suspicious', 'needs_review', details, result.confidence));\n      }\n      if (task === 'category_check' && result.category_verdict === 'insufficient_data') {\n        findings.push(finding(p, 'insufficient_data', 'confirmed', result, result.confidence));\n      }\n      if (task === 'image_text_match' && result.image_verdict === 'mismatch') {\n        findings.push(finding(p, 'image_mismatch', 'needs_review', result, result.confidence));\n      }\n    }\n    return {\n      json: {\n        partner_id: p.partner_id,\n        product_id: p.product_id,\n        // Saved without its version when a check failed, so the next intake checks it again.\n        content_hash: failed.length || invalid.length ? '' : p.content_hash,\n        version: p.content_hash,\n        content: p.content,\n        run_id: p.run_id,\n        status: findings.length ? 'held' : 'accepted',\n        checked_by: 'model',\n        checked_at: now,\n        findings,\n      },\n    };\n  }),\n);"
       }
     },
     {
@@ -680,7 +861,7 @@
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1,
       "position": [
-        2640,
+        4180,
         100
       ],
       "parameters": {
@@ -695,7 +876,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        2860,
+        4400,
         100
       ],
       "parameters": {
@@ -868,7 +1049,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        2640,
+        4180,
         300
       ],
       "parameters": {
@@ -971,7 +1152,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3080,
+        4620,
         100
       ],
       "executeOnce": true,
@@ -985,7 +1166,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        3300,
+        4840,
         100
       ],
       "parameters": {
@@ -1005,7 +1186,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        3520,
+        5060,
         300
       ],
       "parameters": {
@@ -1025,7 +1206,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3520,
+        5060,
         100
       ],
       "parameters": {
@@ -1038,7 +1219,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        3740,
+        5280,
         100
       ],
       "parameters": {
@@ -1346,25 +1527,119 @@
       "main": [
         [
           {
-            "node": "Check requests",
+            "node": "Description requests",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Check requests": {
+    "Description requests": {
       "main": [
         [
           {
-            "node": "Check content",
+            "node": "Describe images",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Check content": {
+    "Describe images": {
+      "main": [
+        [
+          {
+            "node": "Described",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "All checks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Described": {
+      "main": [
+        [
+          {
+            "node": "Match requests",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "For category",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Match requests": {
+      "main": [
+        [
+          {
+            "node": "Match image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match image": {
+      "main": [
+        [
+          {
+            "node": "For category",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "All checks",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "For category": {
+      "main": [
+        [
+          {
+            "node": "Category requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Category requests": {
+      "main": [
+        [
+          {
+            "node": "Check category",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check category": {
+      "main": [
+        [
+          {
+            "node": "All checks",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "All checks": {
       "main": [
         [
           {

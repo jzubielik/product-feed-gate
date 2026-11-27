@@ -45,6 +45,12 @@ def test_tokens_and_cost_of_one_call():
     assert row["created_at"]
 
 
+def test_description_is_recorded_with_the_kind_it_saw():
+    result = {"kind": "swim briefs", "colour": "red", "description": "Red swim briefs."}
+    row = usage([model_run(900, 100)], {**CALL, "task": "image_description", "result": result})
+    assert (row["task"], row["verdict"]) == ("image_description", "swim briefs")
+
+
 def test_several_model_runs_are_summed():
     row = usage([model_run(100, 10), model_run(200, 20)])
     assert (row["input_tokens"], row["output_tokens"]) == (300, 30)

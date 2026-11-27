@@ -96,11 +96,11 @@ EVENTS = [
     event("2026-11-26T08:00:00Z", "held", "9", actor="rules"),
 ]
 CALLS = [
-    call("1", "image_check", "1", 0.002, "2026-11-26T08:00:00Z"),
-    call("3", "image_check", "1", 0.002, "2026-11-25T08:00:00Z"),
+    call("1", "image_text_match", "1", 0.002, "2026-11-26T08:00:00Z"),
+    call("3", "image_text_match", "1", 0.002, "2026-11-25T08:00:00Z"),
     call("2", "category_check", "S", 0.001, "2026-11-26T08:00:00Z"),
     call("9", "category_check", "S", 0.001, "2026-11-26T08:00:00Z"),
-    call("6", "image_check", "1", 0.005, "2026-11-15T08:00:00Z"),
+    call("6", "image_text_match", "1", 0.005, "2026-11-15T08:00:00Z"),
 ]
 
 
@@ -197,7 +197,7 @@ def test_each_check_and_version_has_its_cost_and_its_suspicions():
     )
     assert category["cost_per_1000_usd"] == pytest.approx(1.0)
     assert (category["suspicions_decided"], category["suspicions_dropped"]) == (1, 1)
-    assert (image["task"], image["calls"]) == ("image_check", 2)
+    assert (image["task"], image["calls"]) == ("image_text_match", 2)
     assert image["cost_per_1000_usd"] == pytest.approx(2.0)
     assert (image["suspicions_decided"], image["dropped_share"]) == (2, 0)
 
@@ -267,7 +267,7 @@ def test_page_names_findings_and_checks_in_plain_words():
 
 
 def test_page_escapes_what_the_tables_hold():
-    calls = [call("1", "image_check", "<b>", 0.002, "2026-11-26T08:00:00Z")]
+    calls = [call("1", "image_text_match", "<b>", 0.002, "2026-11-26T08:00:00Z")]
     assert "<td>&lt;b&gt;</td>" in page(calls=calls)
 
 

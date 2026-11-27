@@ -16,6 +16,7 @@ CATEGORY_OK = {
     "category_verdict": "ok",
     "confidence": 0.9,
 }
+DESCRIPTION = {"kind": "shorts", "colour": "grey", "description": "A pair of grey shorts."}
 SIBLINGS = ["Cargo Shorts", "Denim Shorts"]
 TREE = ["Apparel > Shorts", "Apparel > Hats"]
 UNPARSED = "Model output doesn't fit required format"
@@ -28,9 +29,9 @@ def result(task: str, answer: dict, **request) -> dict:
 
 
 def test_valid_answer_is_ok_and_names_its_execution():
-    call = result("image_check", {"output": IMAGE_OK})
+    call = result("image_text_match", {"output": IMAGE_OK})
     assert (call["status"], call["result"]) == ("ok", IMAGE_OK)
-    assert (call["task"], call["product"], call["run_id"]) == ("image_check", PRODUCT, "r1")
+    assert (call["task"], call["product"], call["run_id"]) == ("image_text_match", PRODUCT, "r1")
     assert call["execution_id"] == EXECUTION_ID
     assert call["prompt_version"]
 
@@ -46,13 +47,26 @@ def test_valid_answer_is_ok_and_names_its_execution():
     ],
 )
 def test_image_answer_outside_the_schema_is_invalid(answer):
-    call = result("image_check", {"output": answer})
+    call = result("image_text_match", {"output": answer})
     assert (call["status"], call["result"], call["answer"]) == ("invalid_response", None, answer)
 
 
 def test_mismatch_with_its_type_is_ok():
     answer = {**IMAGE_OK, "image_verdict": "mismatch", "mismatch_type": "different_product"}
-    assert result("image_check", {"output": answer})["status"] == "ok"
+    assert result("image_text_match", {"output": answer})["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [
+        (DESCRIPTION, "ok"),
+        ({**DESCRIPTION, "kind": " "}, "invalid_response"),
+        ({**DESCRIPTION, "colour": None}, "invalid_response"),
+        ({k: v for k, v in DESCRIPTION.items() if k != "description"}, "invalid_response"),
+    ],
+)
+def test_image_description_needs_every_field_filled(answer, status):
+    assert result("image_description", {"output": answer})["status"] == status
 
 
 @pytest.mark.parametrize(
@@ -77,7 +91,7 @@ def test_suggestion_must_come_from_the_tree(path, status):
 
 
 def test_unparsed_answer_is_invalid():
-    call = result("image_check", {"error": UNPARSED})
+    call = result("image_text_match", {"error": UNPARSED})
     assert (call["status"], call["answer"]) == ("invalid_response", UNPARSED)
 
 
@@ -85,7 +99,7 @@ def test_unparsed_answer_is_invalid():
     "answer", [{"error": "Bad request - please check your parameters"}, {"error": "timeout"}, {}]
 )
 def test_failed_call_keeps_the_error(answer):
-    call = result("image_check", answer)
+    call = result("image_text_match", answer)
     assert (call["status"], call["result"]) == ("failed", None)
     assert call["error"] == answer.get("error", "no answer")
 
@@ -100,5 +114,21 @@ def test_model_settings():
         "json_object",
         0,
     )
-    for name in ("Image check", "Category check", "Category suggestion"):
+    calls = ("Image description", "Image text match", "Category check", "Category suggestion")
+    for name in calls:
         assert nodes[name]["onError"] == "continueErrorOutput"
+
+
+def test_only_the_description_gets_the_image():
+    from n8n_code import WORKFLOWS
+
+    nodes = {n["name"]: n for n in json.loads((WORKFLOWS / "llm-call.json").read_text())["nodes"]}
+
+    def kinds(name):
+        return [
+            m.get("messageType") for m in nodes[name]["parameters"]["messages"]["messageValues"]
+        ]
+
+    assert "imageBinary" in kinds("Image description")
+    assert "imageBinary" not in kinds("Image text match")
+    assert "$json" not in nodes["Image description"]["parameters"]["text"]

@@ -89,7 +89,13 @@ def described(type_: str, details, source: str = "model") -> dict:
             "The image shows a different product than the text describes.",
             "Replace the image",
         ),
-        ("model_unavailable", [{"task": "image_check"}], "model", "could not be run", "by hand"),
+        (
+            "model_unavailable",
+            [{"task": "image_text_match"}],
+            "model",
+            "could not be run",
+            "by hand",
+        ),
     ],
 )
 def test_every_finding_type_is_described(type_, details, source, wrong, todo):

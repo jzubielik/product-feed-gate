@@ -116,16 +116,8 @@ def checked(**changes) -> dict:
     return apply_rules(record(**changes))
 
 
-def test_check_requests_split_image_and_category():
-    image, category = run_node("Check requests", {}, [checked()])
-    assert (image["json"]["task"], image["json"]["run_id"]) == ("image_check", "r1")
-    assert "image" in image["binary"]
-    assert category["json"]["task"] == "category_check"
-    assert category["json"]["siblings"] == ["Cargo Shorts"]
-    assert "binary" not in category
-
-
 PRODUCT = checked()["json"]
+DESCRIPTION = {"kind": "chino shorts", "colour": "grey", "description": "A pair of grey shorts."}
 IMAGE_OK = {"image_verdict": "match", "mismatch_type": None, "confidence": 0.9, "reason": "Fits."}
 CATEGORY_OK = {
     "product_kind": "shorts",
@@ -137,14 +129,94 @@ CATEGORY_OK = {
 }
 
 
+RESULTS = {
+    "image_description": DESCRIPTION,
+    "image_text_match": IMAGE_OK,
+    "category_check": CATEGORY_OK,
+}
+FAILED = {"status": "failed", "result": None, "error": "timeout"}
+
+
 def call(task: str, product: dict = PRODUCT, **fields) -> dict:
-    result = IMAGE_OK if task == "image_check" else CATEGORY_OK
+    result = RESULTS[task]
     return {"json": {"task": task, "product": product, "status": "ok", "result": result, **fields}}
 
 
+def category_request(described: dict, *matches: dict) -> dict:
+    nodes = {"Describe images": [described]}
+    [request] = run_node("Category requests", nodes, list(matches))
+    return request["json"]
+
+
+def test_category_request_carries_the_kind_seen_in_a_matching_image():
+    request = category_request(call("image_description"), call("image_text_match"))
+    assert (request["task"], request["run_id"]) == ("category_check", "r1")
+    assert (request["product"], request["siblings"]) == (PRODUCT, ["Cargo Shorts"])
+    assert request["image_kind"] == "chino shorts"
+
+
+def test_image_in_another_colour_still_tells_the_kind():
+    answer = {**IMAGE_OK, "image_verdict": "mismatch", "mismatch_type": "different_color"}
+    request = category_request(call("image_description"), call("image_text_match", result=answer))
+    assert request["image_kind"] == "chino shorts"
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        # The image shows another product.
+        (
+            call("image_description"),
+            call(
+                "image_text_match",
+                result={
+                    **IMAGE_OK,
+                    "image_verdict": "mismatch",
+                    "mismatch_type": "different_product",
+                },
+            ),
+        ),
+        # The comparison failed.
+        (call("image_description"), call("image_text_match", **FAILED)),
+        # The image was not described, so it was not compared: the failed call comes instead.
+        (call("image_description", **FAILED), call("image_description", **FAILED)),
+        # The match of another partner's product with the same id.
+        (call("image_description"), call("image_text_match", {**PRODUCT, "partner_id": "P2"})),
+    ],
+)
+def test_category_is_checked_from_the_text_alone(calls):
+    request = category_request(*calls)
+    assert request["task"] == "category_check"
+    assert "image_kind" not in request
+
+
+def test_every_described_product_gets_a_category_request():
+    other = {**PRODUCT, "product_id": "Y"}
+    nodes = {"Describe images": [call("image_description"), call("image_description", other)]}
+    requests = run_node("Category requests", nodes, [call("image_text_match", other)])
+    assert [(r["json"]["product"]["product_id"], "image_kind" in r["json"]) for r in requests] == [
+        ("X", False),
+        ("Y", True),
+    ]
+
+
 def verdicts(image: dict | None = None, category: dict | None = None) -> dict:
-    items = [call("image_check", **(image or {})), call("category_check", **(category or {}))]
+    items = [
+        call("image_description"),
+        call("image_text_match", **(image or {})),
+        call("category_check", **(category or {})),
+    ]
     return run_node("Apply verdicts", {}, items)[0]["json"]
+
+
+def test_failed_description_goes_to_review():
+    items = [call("image_description", **FAILED), call("category_check")]
+    product = run_node("Apply verdicts", {}, items)[0]["json"]
+    assert kinds(product) == [("model_unavailable", "needs_review")]
+    assert json.loads(product["findings"][0]["details"]) == [
+        {"task": "image_description", "error": "timeout"}
+    ]
+    assert (product["content_hash"], product["version"]) == ("", "h")
 
 
 def kinds(product: dict) -> list:
@@ -192,7 +264,7 @@ def test_naming_sibling_is_the_suggested_category():
 
 def test_products_of_two_partners_with_one_id_stay_apart():
     other = {**PRODUCT, "partner_id": "P2"}
-    items = [call("image_check"), call("category_check"), call("image_check", other)]
+    items = [call("image_text_match"), call("category_check"), call("image_text_match", other)]
     items.append(call("category_check", other))
     products = run_node("Apply verdicts", {}, items)
     assert [(p["json"]["partner_id"], p["json"]["product_id"]) for p in products] == [
@@ -210,7 +282,7 @@ def test_failed_and_invalid_calls_go_to_review():
         ("model_invalid_response", "needs_review"),
     ]
     assert json.loads(product["findings"][0]["details"]) == [
-        {"task": "image_check", "error": "timeout"}
+        {"task": "image_text_match", "error": "timeout"}
     ]
     assert json.loads(product["findings"][1]["details"]) == [
         {"task": "category_check", "answer": "{"}
