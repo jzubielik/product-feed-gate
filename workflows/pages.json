@@ -1,0 +1,409 @@
+{
+  "id": "pages001",
+  "name": "pages",
+  "nodes": [
+    {
+      "id": "f0000000-0000-4000-8000-000000000001",
+      "name": "Review page",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "b0000000-0000-4000-8000-000000000002",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "review",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "reviewbasic001",
+          "name": "review-page"
+        }
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000010",
+      "name": "Build “Product review”",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "reviewpage001"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000001",
+      "name": "History page",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "b0000000-0000-4000-8000-000000000007",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "history",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "reviewbasic001",
+          "name": "review-page"
+        }
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000011",
+      "name": "Build “Findings reviewers decided”",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "historypage001"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "f7000000-0000-4000-8000-000000000001",
+      "name": "KPI page",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "b0000000-0000-4000-8000-000000000006",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "kpi",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "reviewbasic001",
+          "name": "review-page"
+        }
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000012",
+      "name": "Build “Catalogue checks in numbers”",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        400
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "kpipage001"
+        },
+        "mode": "once",
+        "options": {}
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000020",
+      "name": "Page built",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.html ?? '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000021",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000022",
+      "name": "Failure",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "title",
+              "name": "title",
+              "type": "string",
+              "value": "={{ $('Review page').isExecuted ? 'Product review' : $('History page').isExecuted ? 'Findings reviewers decided' : 'Catalogue checks in numbers' }}"
+            },
+            {
+              "id": "message",
+              "name": "message",
+              "type": "string",
+              "value": "={{ $json.error?.message ?? $json.error ?? 'the page gave nothing to show' }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000023",
+      "name": "Failure page",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "operation": "generateHtmlTemplate",
+        "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Not shown · {{ $json.title }}</title>\n<style>\n/* The palette and the controls of the pages. */\n:root { --bg: #f1f5f9; --surface: #ffffff; --ink: #0f172a; --soft: #475569; --send: #2563eb; --font: system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", sans-serif; }\n* { box-sizing: border-box; }\nbody { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 var(--font); -webkit-font-smoothing: antialiased; }\n.wrap { max-width: 720px; margin: 0 auto; padding: 72px 24px; }\n.surface { background: var(--surface); border-radius: 16px; padding: 32px; box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.06), 0 4px 12px -2px rgba(15, 23, 42, 0.08); }\n.chip { display: inline-block; font-size: 14px; font-weight: 700; line-height: 1; padding: 7px 12px; border-radius: 999px; background: #dc2626; color: #fff; }\nh1 { font-size: 32px; line-height: 1.15; font-weight: 750; letter-spacing: -0.02em; margin: 16px 0 12px; }\np { margin: 0 0 12px; max-width: 60ch; }\n.soft { color: var(--soft); }\na.button { display: inline-block; margin-top: 12px; padding: 13px 20px; border-radius: 10px; background: var(--send); color: #fff; font-weight: 650; font-size: 16px; text-decoration: none; }\n</style>\n</head>\n<body>\n<div class=\"wrap\"><div class=\"surface\">\n<span class=\"chip\">Error</span>\n<h1>This page could not be shown</h1>\n<p>An error stopped “{{ $json.title }}” before it was ready. Nothing was changed.</p>\n<p class=\"soft\">The process owner has been told about the error.</p>\n<a class=\"button\" href=\"\">Try again</a>\n</div></div>\n</body>\n</html>"
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000024",
+      "name": "Respond failure",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseCode": 500,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "f8000000-0000-4000-8000-000000000025",
+      "name": "Report failure",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "errorMessage": "=The page “{{ $('Failure').first().json.title }}” could not be shown: {{ $('Failure').first().json.message }}"
+      }
+    }
+  ],
+  "connections": {
+    "Review page": {
+      "main": [
+        [
+          {
+            "node": "Build “Product review”",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build “Product review”": {
+      "main": [
+        [
+          {
+            "node": "Page built",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "History page": {
+      "main": [
+        [
+          {
+            "node": "Build “Findings reviewers decided”",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build “Findings reviewers decided”": {
+      "main": [
+        [
+          {
+            "node": "Page built",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KPI page": {
+      "main": [
+        [
+          {
+            "node": "Build “Catalogue checks in numbers”",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build “Catalogue checks in numbers”": {
+      "main": [
+        [
+          {
+            "node": "Page built",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Page built": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failure": {
+      "main": [
+        [
+          {
+            "node": "Failure page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failure page": {
+      "main": [
+        [
+          {
+            "node": "Respond failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond failure": {
+      "main": [
+        [
+          {
+            "node": "Report failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "errorhandler001"
+  },
+  "pinData": {}
+}

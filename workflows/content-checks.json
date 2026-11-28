@@ -463,7 +463,7 @@
       "typeVersion": 2,
       "position": [
         1760,
-        500
+        200
       ],
       "parameters": {
         "jsCode": "const known = $('Read products')\n  .all()\n  .map((row) => row.json);\nconst seenBefore = (p) =>\n  known.some((k) => k.partner_id === p.partner_id && k.product_id === p.product_id);\n\nconst events = [];\nfor (const { json: p } of $input.all()) {\n  const event = (entity, name, finding = '') =>\n    events.push({\n      json: {\n        // When the product was checked, so events sort in the order of the checks.\n        at: p.checked_at,\n        run_id: p.run_id ?? '',\n        entity,\n        partner_id: p.partner_id,\n        product_id: p.product_id,\n        content_hash: p.version ?? p.content_hash,\n        finding,\n        event: name,\n        actor: p.checked_by,\n      },\n    });\n  if (p.checked_by === 'rules' && !seenBefore(p)) event('product', 'first_seen');\n  for (const f of p.findings) event('finding', 'created', f.type);\n  for (const type of p.found_again ?? []) event('finding', 'found_again', type);\n  // After the rules an accepted product still goes to the model, which gives the outcome.\n  if (p.status === 'held' || p.checked_by === 'model') event('product', p.status);\n}\nreturn events;"
@@ -476,7 +476,7 @@
       "typeVersion": 1.1,
       "position": [
         1980,
-        500
+        200
       ],
       "parameters": {
         "resource": "row",

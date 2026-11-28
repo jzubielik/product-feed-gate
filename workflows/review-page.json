@@ -5,25 +5,14 @@
     {
       "id": "f0000000-0000-4000-8000-000000000001",
       "name": "Review page",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
       "position": [
         0,
         100
       ],
-      "webhookId": "b0000000-0000-4000-8000-000000000002",
       "parameters": {
-        "httpMethod": "GET",
-        "path": "review",
-        "authentication": "basicAuth",
-        "responseMode": "responseNode",
-        "options": {}
-      },
-      "credentials": {
-        "httpBasicAuth": {
-          "id": "reviewbasic001",
-          "name": "review-page"
-        }
+        "inputSource": "passthrough"
       }
     },
     {
@@ -175,30 +164,6 @@
       }
     },
     {
-      "id": "f0000000-0000-4000-8000-000000000009",
-      "name": "Respond",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.1,
-      "position": [
-        1760,
-        100
-      ],
-      "parameters": {
-        "respondWith": "text",
-        "responseBody": "={{ $json.html }}",
-        "options": {
-          "responseHeaders": {
-            "entries": [
-              {
-                "name": "Content-Type",
-                "value": "text/html; charset=utf-8"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
       "id": "f0000000-0000-4000-8000-000000000099",
       "name": "Read categories",
       "type": "n8n-nodes-base.dataTable",
@@ -321,17 +286,6 @@
         ]
       ]
     },
-    "Build page": {
-      "main": [
-        [
-          {
-            "node": "Respond",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Read categories": {
       "main": [
         [
@@ -356,8 +310,7 @@
     }
   },
   "settings": {
-    "executionOrder": "v1",
-    "errorWorkflow": "errorhandler001"
+    "executionOrder": "v1"
   },
   "pinData": {}
 }

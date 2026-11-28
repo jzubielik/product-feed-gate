@@ -301,7 +301,7 @@ def test_kpi_figures_come_from_the_pages_nodes_without_the_web_page():
     created = n8n.calls[0][2]
     names = [node["name"] for node in created["nodes"]]
     assert names[0] == "Start" and "Numbers" in names and "Settings" in names
-    assert not {"KPI page", "Build page", "Respond"} & set(names)
+    assert not {"KPI page", "Build page"} & set(names)
     assert created["connections"]["Start"]["main"][0][0]["node"] == "Settings"
     assert "Numbers" not in created["connections"]
     assert [(method, path) for method, path, _ in n8n.calls[-2:]] == [

@@ -33,12 +33,12 @@ SAME_FINDING = ("partner_id", "product_id", "type")
 WORKFLOWS = ("rules", "model", "intake", "partner-lists")
 REVIEWER_EVENT = ("partner_id", "product_id", "finding", "event")
 # A page's workflow, the node that works its data out, and the nodes around it that receive the
-# request, fetch images and answer with HTML.
-KPI_PAGE = (Path("workflows/kpi-page.json"), "Numbers", ("KPI page", "Build page", "Respond"))
+# request, fetch images and lay the page out.
+KPI_PAGE = (Path("workflows/kpi-page.json"), "Numbers", ("KPI page", "Build page"))
 HISTORY_PAGE = (
     Path("workflows/history-page.json"),
     "Rows",
-    ("History page", "Describe findings", "Fetch image", "Build page", "Respond"),
+    ("History page", "Describe findings", "Fetch image", "Build page"),
 )
 HISTORY_ROW = ("partner_id", "product_id", "type", "found_by", "status", "action")
 # States of a finding that keep its product out of the shop.

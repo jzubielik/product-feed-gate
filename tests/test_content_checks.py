@@ -455,3 +455,10 @@ def test_event_of_a_failed_check_names_the_version():
     held = {"json": verdicts({"status": "failed", "result": None, "error": "timeout"})}
     logged = run_node("Events", {"Read products": [{"json": {}}]}, [held])
     assert {e["json"]["content_hash"] for e in logged} == {"h"}
+
+
+def test_events_of_the_rules_are_saved_before_the_model_is_asked():
+    # Branches run from the top down: a run that stops at the model has logged what the rules saw.
+    nodes = json.loads((WORKFLOWS / "content-checks.json").read_text())["nodes"]
+    height = {n["name"]: n["position"][1] for n in nodes}
+    assert height["Events"] < height["Passed rules"]

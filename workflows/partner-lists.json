@@ -175,7 +175,7 @@
         100
       ],
       "parameters": {
-        "jsCode": "const FROM = 'catalogue-quality@shop.example';\nconst parse = (text) => {\n  try {\n    return JSON.parse(text);\n  } catch {\n    return {};\n  }\n};\nconst products = $('Read products')\n  .all()\n  .map((p) => p.json);\nconst partners = $('Read partners')\n  .all()\n  .map((p) => p.json);\nconst day = new Date().toISOString().slice(0, 10);\nconst escape = (value) =>\n  String(value ?? '').replace(\n    /[&<>\"']/g,\n    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c],\n  );\n\n// The same words as the plain text, laid out as the other mails of the checks are: a card on\n// the grey of the pages, one row for each point.\nconst CELL = 'padding:12px 12px 12px 0;vertical-align:top;border-top:1px solid #e2e8f0';\nconst HEAD = 'padding:0 12px 8px 0;text-align:left;font-size:13px;font-weight:650;text-transform:uppercase;letter-spacing:0.05em;color:#475569';\nconst asHtml = (greeting, held, rows) => `<div style=\"background:#f1f5f9;padding:32px 16px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;font-size:16px;line-height:1.5;color:#0f172a\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px\">\n<tr><td style=\"padding:28px 32px 0\">\n<span style=\"display:inline-block;background:#fef3c7;color:#92400e;font-size:13px;font-weight:700;line-height:1;padding:7px 12px;border-radius:999px\">Corrections needed</span>\n<p style=\"margin:16px 0 0\">${escape(greeting)}</p>\n<h1 style=\"font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-0.01em;margin:6px 0 4px\">${escape(held)}</h1>\n<p style=\"margin:0;color:#475569\">The attached list has the same points as a table.</p>\n</td></tr>\n<tr><td style=\"padding:24px 32px 0\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:15px\">\n<tr><th style=\"${HEAD}\">Product</th><th style=\"${HEAD}\">What is wrong</th><th style=\"${HEAD};padding-right:0\">What to do</th></tr>\n${rows\n  .map(\n    (r) =>\n      `<tr><td style=\"${CELL}\"><b>${escape(r.product_name || r.product_id)}</b><br><span style=\"color:#475569;font-size:14px\">${escape(r.product_id)}</span></td><td style=\"${CELL}\">${escape(r.what_is_wrong)}</td><td style=\"${CELL};padding-right:0\">${escape(r.what_to_do)}</td></tr>`,\n  )\n  .join('\\n')}\n</table>\n</td></tr>\n<tr><td style=\"padding:20px 32px 28px\">\n<div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;color:#475569;font-size:15px\">Corrected products are checked again with your next catalogue update.</div>\n</td></tr>\n</table>\n</div>`;\n\nconst lists = [];\nfor (const { json: finding } of $input.all()) {\n  const { what_is_wrong, what_to_do, ...stored } = finding;\n  const product = products.find(\n    (p) => p.partner_id === stored.partner_id && p.product_id === stored.product_id,\n  );\n  let list = lists.find((l) => l.partner_id === stored.partner_id);\n  if (!list) {\n    list = { partner_id: stored.partner_id, rows: [], findings: [] };\n    lists.push(list);\n  }\n  list.rows.push({\n    product_id: stored.product_id,\n    product_name: parse(product?.content ?? '').name ?? '',\n    what_is_wrong,\n    what_to_do,\n  });\n  list.findings.push(stored);\n}\n\nreturn lists\n  .sort((a, b) => a.partner_id.localeCompare(b.partner_id))\n  .map((list) => {\n    const partner = partners.find((p) => p.partner_id === list.partner_id);\n    const rows = list.rows.sort((a, b) => a.product_id.localeCompare(b.product_id));\n    const held = new Set(rows.map((r) => r.product_id)).size;\n    const greeting = `Hello${partner?.name ? ` ${partner.name}` : ''},`;\n    const heldBack =\n      held === 1\n        ? 'One of your products is held back from the shop until the points below are corrected.'\n        : `${held} of your products are held back from the shop until the points below are corrected.`;\n    const message = [\n      greeting,\n      '',\n      heldBack,\n      'The attached list has the same points as a table.',\n      '',\n      ...rows.map((r) => `- ${r.product_id} ${r.product_name}: ${r.what_is_wrong} ${r.what_to_do}`),\n      '',\n      'Corrected products are checked again with your next catalogue update.',\n    ].join('\\n');\n    return {\n      json: {\n        partner_id: list.partner_id,\n        // Without an address nothing is sent and the findings stay confirmed.\n        email: partner?.email ?? '',\n        from: FROM,\n        subject: held === 1 ? '1 product needs corrections' : `${held} products need corrections`,\n        message,\n        html: asHtml(greeting, heldBack, rows),\n        // The list as rows, turned into a CSV file where it is sent.\n        rows,\n        file_name: `corrections-${list.partner_id}-${day}.csv`,\n        findings: list.findings,\n      },\n    };\n  });"
+        "jsCode": "const FROM = 'catalogue-quality@shop.example';\nconst parse = (text) => {\n  try {\n    return JSON.parse(text);\n  } catch {\n    return {};\n  }\n};\nconst products = $('Read products')\n  .all()\n  .map((p) => p.json);\nconst partners = $('Read partners')\n  .all()\n  .map((p) => p.json);\nconst day = new Date().toISOString().slice(0, 10);\nconst events = $('Read events')\n  .all()\n  .map((e) => e.json);\n// What is logged about sending a finding: the attempt before the e-mail, then how it ended.\nconst SENDING = ['sending', 'sent_to_partner', 'send_failed'];\n// When the e-mail with this finding may have left without being recorded: the last thing logged\n// about sending it is an attempt.\nconst unrecorded = (f) => {\n  const last = events\n    .filter(\n      (e) =>\n        e.entity === 'finding' &&\n        e.partner_id === f.partner_id &&\n        e.product_id === f.product_id &&\n        e.content_hash === f.content_hash &&\n        e.finding === f.type &&\n        SENDING.includes(e.event),\n    )\n    .sort((a, b) => String(a.at).localeCompare(String(b.at)))\n    .at(-1);\n  return last?.event === 'sending' ? String(last.at) : '';\n};\nconst MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];\nconst repeatNote = (at) =>\n  `This list may repeat one we sent on ${Number(at.slice(8, 10))} ${MONTHS[Number(at.slice(5, 7)) - 1]}: a technical error kept us from recording it.`;\nconst escape = (value) =>\n  String(value ?? '').replace(\n    /[&<>\"']/g,\n    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' })[c],\n  );\n\n// The same words as the plain text, laid out as the other mails of the checks are: a card on\n// the grey of the pages, one row for each point.\nconst CELL = 'padding:12px 12px 12px 0;vertical-align:top;border-top:1px solid #e2e8f0';\nconst HEAD = 'padding:0 12px 8px 0;text-align:left;font-size:13px;font-weight:650;text-transform:uppercase;letter-spacing:0.05em;color:#475569';\nconst asHtml = (greeting, held, rows, note) => `<div style=\"background:#f1f5f9;padding:32px 16px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;font-size:16px;line-height:1.5;color:#0f172a\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px\">\n<tr><td style=\"padding:28px 32px 0\">\n<span style=\"display:inline-block;background:#fef3c7;color:#92400e;font-size:13px;font-weight:700;line-height:1;padding:7px 12px;border-radius:999px\">Corrections needed</span>\n<p style=\"margin:16px 0 0\">${escape(greeting)}</p>\n<h1 style=\"font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-0.01em;margin:6px 0 4px\">${escape(held)}</h1>\n<p style=\"margin:0;color:#475569\">The attached list has the same points as a table.</p>\n${note ? `<div style=\"margin:16px 0 0;background:#fef3c7;border:1px solid #f1d38a;border-radius:10px;padding:12px 16px;color:#92400e;font-size:15px\">${escape(note)}</div>` : ''}\n</td></tr>\n<tr><td style=\"padding:24px 32px 0\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:15px\">\n<tr><th style=\"${HEAD}\">Product</th><th style=\"${HEAD}\">What is wrong</th><th style=\"${HEAD};padding-right:0\">What to do</th></tr>\n${rows\n  .map(\n    (r) =>\n      `<tr><td style=\"${CELL}\"><b>${escape(r.product_name || r.product_id)}</b><br><span style=\"color:#475569;font-size:14px\">${escape(r.product_id)}</span></td><td style=\"${CELL}\">${escape(r.what_is_wrong)}</td><td style=\"${CELL};padding-right:0\">${escape(r.what_to_do)}</td></tr>`,\n  )\n  .join('\\n')}\n</table>\n</td></tr>\n<tr><td style=\"padding:20px 32px 28px\">\n<div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;color:#475569;font-size:15px\">Corrected products are checked again with your next catalogue update.</div>\n</td></tr>\n</table>\n</div>`;\n\nconst lists = [];\nfor (const { json: finding } of $input.all()) {\n  const { what_is_wrong, what_to_do, ...stored } = finding;\n  const product = products.find(\n    (p) => p.partner_id === stored.partner_id && p.product_id === stored.product_id,\n  );\n  let list = lists.find((l) => l.partner_id === stored.partner_id);\n  if (!list) {\n    list = { partner_id: stored.partner_id, rows: [], findings: [] };\n    lists.push(list);\n  }\n  list.rows.push({\n    product_id: stored.product_id,\n    product_name: parse(product?.content ?? '').name ?? '',\n    what_is_wrong,\n    what_to_do,\n  });\n  list.findings.push(stored);\n}\n\nreturn lists\n  .sort((a, b) => a.partner_id.localeCompare(b.partner_id))\n  .map((list) => {\n    const partner = partners.find((p) => p.partner_id === list.partner_id);\n    const rows = list.rows.sort((a, b) => a.product_id.localeCompare(b.product_id));\n    const held = new Set(rows.map((r) => r.product_id)).size;\n    const greeting = `Hello${partner?.name ? ` ${partner.name}` : ''},`;\n    const heldBack =\n      held === 1\n        ? 'One of your products is held back from the shop until the points below are corrected.'\n        : `${held} of your products are held back from the shop until the points below are corrected.`;\n    const repeated = list.findings.map(unrecorded).filter(Boolean).sort().at(-1);\n    const note = repeated ? repeatNote(repeated) : '';\n    const message = [\n      greeting,\n      '',\n      heldBack,\n      ...(note ? [note] : []),\n      'The attached list has the same points as a table.',\n      '',\n      ...rows.map((r) => `- ${r.product_id} ${r.product_name}: ${r.what_is_wrong} ${r.what_to_do}`),\n      '',\n      'Corrected products are checked again with your next catalogue update.',\n    ].join('\\n');\n    return {\n      json: {\n        partner_id: list.partner_id,\n        // Without an address nothing is sent and the findings stay confirmed.\n        email: partner?.email ?? '',\n        from: FROM,\n        subject: held === 1 ? '1 product needs corrections' : `${held} products need corrections`,\n        message,\n        html: asHtml(greeting, heldBack, rows, note),\n        // The list as rows, turned into a CSV file where it is sent.\n        rows,\n        file_name: `corrections-${list.partner_id}-${day}.csv`,\n        findings: list.findings,\n      },\n    };\n  });"
       }
     },
     {
@@ -213,324 +213,6 @@
       }
     },
     {
-      "id": "f2000000-0000-4000-8000-000000000012",
-      "name": "Sent findings",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        2200,
-        100
-      ],
-      "parameters": {
-        "jsCode": "const now = new Date().toISOString();\nconst lists = $('With address').all();\n// Marked only after the e-mail left: a failed send leaves the findings for the next run.\nreturn $input.all().flatMap((result, i) =>\n  result.json.sent\n    ? lists[i].json.findings.map((f) => ({\n        json: { ...f, state: 'sent_to_partner', updated_at: now },\n      }))\n    : [],\n);"
-      }
-    },
-    {
-      "id": "f2000000-0000-4000-8000-000000000013",
-      "name": "Mark sent",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
-      "position": [
-        2420,
-        100
-      ],
-      "parameters": {
-        "resource": "row",
-        "operation": "upsert",
-        "dataTableId": {
-          "__rl": true,
-          "mode": "name",
-          "value": "findings"
-        },
-        "matchType": "allConditions",
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "partner_id",
-              "condition": "eq",
-              "keyValue": "={{ $json.partner_id }}"
-            },
-            {
-              "keyName": "product_id",
-              "condition": "eq",
-              "keyValue": "={{ $json.product_id }}"
-            },
-            {
-              "keyName": "type",
-              "condition": "eq",
-              "keyValue": "={{ $json.type }}"
-            },
-            {
-              "keyName": "content_hash",
-              "condition": "eq",
-              "keyValue": "={{ $json.content_hash }}"
-            }
-          ]
-        },
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "partner_id": "={{ $json.partner_id }}",
-            "product_id": "={{ $json.product_id }}",
-            "type": "={{ $json.type }}",
-            "source": "={{ $json.source }}",
-            "details": "={{ $json.details }}",
-            "confidence": "={{ $json.confidence }}",
-            "state": "={{ $json.state }}",
-            "decided_by": "={{ $json.decided_by }}",
-            "decided_at": "={{ $json.decided_at }}",
-            "content_hash": "={{ $json.content_hash }}",
-            "created_at": "={{ $json.created_at }}",
-            "updated_at": "={{ $json.updated_at }}"
-          },
-          "matchingColumns": [],
-          "schema": [
-            {
-              "id": "partner_id",
-              "displayName": "partner_id",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "product_id",
-              "displayName": "product_id",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "type",
-              "displayName": "type",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "source",
-              "displayName": "source",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "details",
-              "displayName": "details",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "confidence",
-              "displayName": "confidence",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "state",
-              "displayName": "state",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "decided_by",
-              "displayName": "decided_by",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "decided_at",
-              "displayName": "decided_at",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "content_hash",
-              "displayName": "content_hash",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "created_at",
-              "displayName": "created_at",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "updated_at",
-              "displayName": "updated_at",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            }
-          ]
-        },
-        "options": {}
-      }
-    },
-    {
-      "id": "f2000000-0000-4000-8000-000000000014",
-      "name": "Events",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        2640,
-        100
-      ],
-      "executeOnce": true,
-      "parameters": {
-        "jsCode": "return $('Sent findings')\n  .all()\n  .map(({ json: f }) => ({\n    json: {\n      at: f.updated_at,\n      run_id: '',\n      entity: 'finding',\n      partner_id: f.partner_id,\n      product_id: f.product_id,\n      content_hash: f.content_hash,\n      finding: f.type,\n      event: 'sent_to_partner',\n      actor: 'partner-lists',\n    },\n  }));"
-      }
-    },
-    {
-      "id": "f2000000-0000-4000-8000-000000000015",
-      "name": "Save events",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
-      "position": [
-        2860,
-        100
-      ],
-      "parameters": {
-        "resource": "row",
-        "operation": "insert",
-        "dataTableId": {
-          "__rl": true,
-          "mode": "name",
-          "value": "events"
-        },
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "at": "={{ $json.at }}",
-            "run_id": "={{ $json.run_id }}",
-            "entity": "={{ $json.entity }}",
-            "partner_id": "={{ $json.partner_id }}",
-            "product_id": "={{ $json.product_id }}",
-            "content_hash": "={{ $json.content_hash }}",
-            "finding": "={{ $json.finding }}",
-            "event": "={{ $json.event }}",
-            "actor": "={{ $json.actor }}"
-          },
-          "matchingColumns": [],
-          "schema": [
-            {
-              "id": "at",
-              "displayName": "at",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "run_id",
-              "displayName": "run_id",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "entity",
-              "displayName": "entity",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "partner_id",
-              "displayName": "partner_id",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "product_id",
-              "displayName": "product_id",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "content_hash",
-              "displayName": "content_hash",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "finding",
-              "displayName": "finding",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "event",
-              "displayName": "event",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "actor",
-              "displayName": "actor",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            }
-          ]
-        },
-        "options": {}
-      }
-    },
-    {
       "id": "f2000000-0000-4000-8000-000000000011",
       "name": "Send list",
       "type": "n8n-nodes-base.executeWorkflow",
@@ -548,6 +230,43 @@
         },
         "mode": "each",
         "options": {}
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000012",
+      "name": "Read events",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        990,
+        280
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true,
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "events"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f2000000-0000-4000-8000-000000000014",
+      "name": "Report failure",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        280
+      ],
+      "parameters": {
+        "errorMessage": "=At least the list to {{ $json.partner_id ?? 'one partner' }} did not go through: {{ $json.error?.message ?? $json.error }}"
       }
     }
   ],
@@ -622,7 +341,7 @@
       "main": [
         [
           {
-            "node": "To send",
+            "node": "Read events",
             "type": "main",
             "index": 0
           }
@@ -673,44 +392,23 @@
         ]
       ]
     },
+    "Read events": {
+      "main": [
+        [
+          {
+            "node": "To send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Send list": {
       "main": [
+        [],
         [
           {
-            "node": "Sent findings",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Sent findings": {
-      "main": [
-        [
-          {
-            "node": "Mark sent",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Mark sent": {
-      "main": [
-        [
-          {
-            "node": "Events",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Events": {
-      "main": [
-        [
-          {
-            "node": "Save events",
+            "node": "Report failure",
             "type": "main",
             "index": 0
           }

@@ -1,7 +1,8 @@
+import json
 from functools import partial
 
 import pytest
-from n8n_code import run_node
+from n8n_code import WORKFLOWS, run_node
 
 run_node = partial(run_node, "partner-lists")
 
@@ -65,9 +66,53 @@ def product(partner: str, product_id: str, name: str = "") -> dict:
     return {"json": {"partner_id": partner, "product_id": product_id, "content": content}}
 
 
-def build(findings: list, products: list) -> list:
-    nodes = {"Read products": products, "Read partners": [{"json": p} for p in PARTNERS]}
+def build(findings: list, products: list, events: list | None = None) -> list:
+    nodes = {
+        "Read products": products,
+        "Read partners": [{"json": p} for p in PARTNERS],
+        "Read events": [{"json": e} for e in events or [{}]],
+    }
     return run_node("Build lists", nodes, findings)
+
+
+def logged(name: str, at: str, product_id: str = "1") -> dict:
+    """An event about sending the finding of product 1 that the lists below are built from."""
+    return {
+        "at": at,
+        "entity": "finding",
+        "partner_id": "A",
+        "product_id": product_id,
+        "content_hash": "h",
+        "finding": "ean_invalid",
+        "event": name,
+    }
+
+
+NOTE = "This list may repeat one we sent on 27 Nov: a technical error kept us from recording it."
+
+
+@pytest.mark.parametrize(
+    ("events", "repeats"),
+    [
+        # The e-mail may have left: the attempt is the last thing known.
+        ([logged("sending", "2026-11-27T07:00:00Z")], True),
+        ([], False),
+        # The e-mail did not leave.
+        (
+            [
+                logged("sending", "2026-11-27T07:00:00Z"),
+                logged("send_failed", "2026-11-27T07:00:01Z"),
+            ],
+            False,
+        ),
+        # An attempt about another product.
+        ([logged("sending", "2026-11-27T07:00:00Z", product_id="2")], False),
+    ],
+)
+def test_list_says_when_it_may_repeat_one_that_was_not_recorded(events, repeats):
+    findings = [described(finding("A", "1", "ean_invalid"))]
+    [item] = build(findings, [product("A", "1")], events)
+    assert (NOTE in item["json"]["message"], NOTE in item["json"]["html"]) == (repeats, repeats)
 
 
 def test_one_list_per_partner_with_address_and_attachment():
@@ -117,25 +162,32 @@ def test_mail_also_comes_laid_out_with_one_row_for_each_point():
     assert "Corrected products are checked again with your next catalogue update." in html
 
 
-def test_findings_are_marked_sent_only_when_the_mail_left():
-    lists = [
-        {"json": {"partner_id": "A", "findings": [finding("A", "1", "ean_invalid")]}},
-        {"json": {"partner_id": "C", "findings": [finding("C", "7", "ean_invalid")]}},
-    ]
-    results = [
-        {"json": {"partner_id": "A", "sent": True}},
-        {"json": {"partner_id": "C", "sent": False}},
-    ]
-    sent = run_node("Sent findings", {"With address": lists}, results)
-    assert [(f["json"]["product_id"], f["json"]["state"]) for f in sent] == [
-        ("1", "sent_to_partner")
-    ]
-    assert sent[0]["json"]["updated_at"]
+LIST = {"json": {"partner_id": "A", "findings": [finding("A", "1", "ean_invalid")]}}
+
+
+def send_list(name: str, nodes: dict, items: list) -> list:
+    from n8n_code import run_node as run
+
+    return run("send-list", name, nodes, items)
+
+
+@pytest.mark.parametrize(
+    ("mail", "states"),
+    [
+        ({"accepted": ["a@example.com"]}, [("1", "sent_to_partner")]),
+        ({"error": "connection refused"}, []),
+    ],
+)
+def test_findings_are_marked_sent_only_when_the_mail_left(mail, states):
+    nodes = {"When called by another workflow": [LIST]}
+    sent = send_list("Sent findings", nodes, [{"json": mail}])
+    assert [(f["json"]["product_id"], f["json"]["state"]) for f in sent] == states
+    assert all(f["json"]["updated_at"] for f in sent)
 
 
 def test_sent_findings_are_logged():
     sent = [{"json": {**finding("A", "1", "ean_invalid"), "updated_at": "t1"}}]
-    [event] = run_node("Events", {"Sent findings": sent}, [])
+    [event] = send_list("Events", {"Sent findings": sent}, [])
     assert event["json"] == {
         "at": "t1",
         "run_id": "",
@@ -149,16 +201,54 @@ def test_sent_findings_are_logged():
     }
 
 
-@pytest.mark.parametrize(
-    ("mail", "sent", "error"),
-    [
-        ({"accepted": ["a@example.com"]}, True, ""),
-        ({"error": "connection refused"}, False, "connection refused"),
-    ],
-)
-def test_sending_reports_whether_the_mail_left(mail, sent, error):
-    from n8n_code import run_node as run
+def test_each_list_is_marked_sent_in_the_run_that_sends_it():
+    workflow = json.loads((WORKFLOWS / "send-list.json").read_text())
+    order = ["Send e-mail"]
+    while order[-1] in workflow["connections"]:
+        order.append(workflow["connections"][order[-1]]["main"][0][0]["node"])
+    assert order == ["Send e-mail", "Sent findings", "Mark sent", "Events", "Save events"]
 
-    nodes = {"When called by another workflow": [{"json": {"partner_id": "A"}}]}
-    [result] = run("send-list", "Result", nodes, [{"json": mail}])
-    assert result["json"] == {"partner_id": "A", "sent": sent, "error": error}
+
+def test_attempt_is_logged_before_the_mail_leaves():
+    workflow = json.loads((WORKFLOWS / "send-list.json").read_text())
+    order = ["When called by another workflow"]
+    while order[-1] != "Send e-mail":
+        order.append(workflow["connections"][order[-1]]["main"][0][0]["node"])
+    assert order.index("Save attempt") < order.index("Send e-mail")
+    [event] = send_list("Attempt", {"When called by another workflow": [LIST]}, [LIST])
+    assert (event["json"]["event"], event["json"]["product_id"]) == ("sending", "1")
+    assert event["json"]["actor"] == "partner-lists"
+
+
+@pytest.mark.parametrize(
+    ("mail", "events"),
+    [({"error": "connection refused"}, ["send_failed"]), ({"accepted": ["a@example.com"]}, [])],
+)
+def test_mail_that_did_not_leave_is_logged(mail, events):
+    nodes = {"When called by another workflow": [LIST]}
+    logged_events = send_list("Not sent", nodes, [{"json": mail}])
+    assert [e["json"]["event"] for e in logged_events] == events
+
+
+def test_list_that_could_not_be_sent_is_logged_and_then_reported():
+    workflow = json.loads((WORKFLOWS / "send-list.json").read_text())
+    after = {a: c["main"][0][0]["node"] for a, c in workflow["connections"].items()}
+    assert (after["Not sent"], after["Save not sent"]) == ("Save not sent", "Report not sent")
+
+
+def test_recording_is_retried_and_its_failure_stops_the_run():
+    workflow = json.loads((WORKFLOWS / "send-list.json").read_text())
+    nodes = {n["name"]: n for n in workflow["nodes"]}
+    for name in ("Save attempt", "Mark sent", "Save events", "Save not sent"):
+        assert (nodes[name]["retryOnFail"], nodes[name]["maxTries"]) == (True, 3)
+    # A data table upsert that goes on after an error passes several items on as if they were
+    # saved, so the node has to stop the run.
+    assert "onError" not in nodes["Mark sent"]
+
+
+def test_one_list_that_fails_does_not_stop_the_others_and_is_reported_with_its_partner():
+    workflow = json.loads((WORKFLOWS / "partner-lists.json").read_text())
+    nodes = {n["name"]: n for n in workflow["nodes"]}
+    assert nodes["Send list"]["onError"] == "continueErrorOutput"
+    assert workflow["connections"]["Send list"]["main"][1][0]["node"] == "Report failure"
+    assert "partner_id" in nodes["Report failure"]["parameters"]["errorMessage"]
