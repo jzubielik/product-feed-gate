@@ -109,6 +109,17 @@ def test_rule_finding_is_listed_without_a_reviewer_and_cannot_be_cancelled(state
     assert (row["found_by"], row["status"], row["action"]) == ("rule", status, "")
 
 
+@pytest.mark.parametrize("type_", ["model_unavailable", "model_invalid_response"])
+def test_check_that_did_not_run_has_no_finder(type_):
+    events = [event("10", "dismissed", finding=type_)]
+    [row] = rows([finding(1, "dismissed", type=type_)], events)
+    assert (row["found_by"], row["status"], row["action"]) == (
+        "check_failed",
+        "dismissed",
+        "cancel",
+    )
+
+
 def test_row_names_the_product_the_finding_and_when_it_was_last_touched():
     [row] = rows([finding(1, "sent_to_partner", **RULE)], RULE_SENT)
     assert (row["partner_id"], row["product_id"], row["finding_id"]) == ("P1", "A", "1")
@@ -275,6 +286,12 @@ def test_every_status_has_its_own_colour(state, events, chip):
 
 def test_rule_has_its_own_colour_too():
     assert '<span class="chip slate">Rule</span>' in html([finding(1, "confirmed", **RULE)], [])
+
+
+def test_failed_check_is_marked_as_such():
+    failed = finding(1, "dismissed", type="model_unavailable")
+    events = [event("10", "dismissed", finding="model_unavailable")]
+    assert '<span class="chip alert">Check failed</span>' in html([failed], events)
 
 
 def test_verdict_of_a_reviewer_can_be_cancelled_from_the_row():

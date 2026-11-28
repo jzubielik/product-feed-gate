@@ -200,23 +200,70 @@ def test_every_described_product_gets_a_category_request():
     ]
 
 
+def existing(*findings: dict) -> dict:
+    return {"Read findings": [{"json": f} for f in findings or [{}]]}
+
+
 def verdicts(image: dict | None = None, category: dict | None = None) -> dict:
     items = [
         call("image_description"),
         call("image_text_match", **(image or {})),
         call("category_check", **(category or {})),
     ]
-    return run_node("Apply verdicts", {}, items)[0]["json"]
+    return run_node("Apply verdicts", existing(), items)[0]["json"]
 
 
 def test_failed_description_goes_to_review():
     items = [call("image_description", **FAILED), call("category_check")]
-    product = run_node("Apply verdicts", {}, items)[0]["json"]
+    product = run_node("Apply verdicts", existing(), items)[0]["json"]
     assert kinds(product) == [("model_unavailable", "needs_review")]
     assert json.loads(product["findings"][0]["details"]) == [
         {"task": "image_description", "error": "timeout"}
     ]
     assert (product["content_hash"], product["version"]) == ("", "h")
+
+
+def checked_again(state: str, type_: str = "model_unavailable") -> dict:
+    """The outcome of a check that fails for a version which already has a finding."""
+    before = {
+        "partner_id": PRODUCT["partner_id"],
+        "product_id": PRODUCT["product_id"],
+        "content_hash": PRODUCT["content_hash"],
+        "type": type_,
+        "state": state,
+    }
+    items = [call("image_description", **FAILED), call("category_check")]
+    return run_node("Apply verdicts", existing(before), items)[0]["json"]
+
+
+@pytest.mark.parametrize("state", ["needs_review", "dismissed"])
+def test_finding_the_version_already_has_is_not_saved_again(state):
+    product = checked_again(state)
+    assert (product["findings"], product["found_again"]) == ([], ["model_unavailable"])
+
+
+def test_product_stays_held_while_the_finding_found_again_is_open():
+    assert checked_again("needs_review")["status"] == "held"
+
+
+@pytest.mark.parametrize("state", ["resolved", "superseded"])
+def test_finding_closed_by_another_version_is_raised_anew(state):
+    product = checked_again(state)
+    assert kinds(product) == [("model_unavailable", "needs_review")]
+    assert product["found_again"] == []
+
+
+def test_finding_of_another_type_does_not_stand_for_this_one():
+    product = checked_again("needs_review", type_="image_mismatch")
+    assert kinds(product) == [("model_unavailable", "needs_review")]
+
+
+def test_finding_found_again_is_logged_as_such():
+    logged = events([{"json": checked_again("needs_review")}])
+    assert logged == [
+        ("finding", "found_again", "model_unavailable", "model"),
+        ("product", "held", "", "model"),
+    ]
 
 
 def kinds(product: dict) -> list:
@@ -266,7 +313,7 @@ def test_products_of_two_partners_with_one_id_stay_apart():
     other = {**PRODUCT, "partner_id": "P2"}
     items = [call("image_text_match"), call("category_check"), call("image_text_match", other)]
     items.append(call("category_check", other))
-    products = run_node("Apply verdicts", {}, items)
+    products = run_node("Apply verdicts", existing(), items)
     assert [(p["json"]["partner_id"], p["json"]["product_id"]) for p in products] == [
         ("P1", "X"),
         ("P2", "X"),

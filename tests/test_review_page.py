@@ -289,6 +289,18 @@ def test_failed_check_can_only_be_dismissed_or_left():
     assert "Partner will be asked to" not in html
 
 
+def test_failed_check_names_no_finder():
+    failed = with_text(finding("A", "model_unavailable", "needs_review"))
+    assert '<small class="by">' not in page([card("A", failed)])
+    assert '<small class="by">Model' in page([card("A", suspicion())])
+
+
+def test_failed_check_is_told_as_a_warning():
+    failed = with_text(finding("A", "model_unavailable", "needs_review"))
+    assert '<p class="why warning">' in page([card("A", failed)])
+    assert '<p class="why">' in page([card("A", suspicion())])
+
+
 def test_image_is_inlined_or_marked_unavailable():
     cards = [card("A", suspicion()), card("B", suspicion("B"))]
     html = page(cards, [{"json": {}, "binary": JPEG}, {"json": {"error": "timeout"}}])
@@ -303,7 +315,7 @@ def test_figures_show_the_queue():
     sent = with_text(finding("B", "ean_invalid", "confirmed", "rule", partner_id="P2"))
     html = page([card("A", suspicion()), card("B", sent, partner_id="P2")])
     assert re.findall(FIGURE, html) == [
-        ("1", "suspicion to decide"),
+        ("1", "finding to decide"),
         ("–", "oldest one waiting"),
         ("1", "finding to send, to 1 partner"),
         ("0", "findings waiting for a partner's correction"),
@@ -466,7 +478,7 @@ def test_a_long_queue_is_shown_a_page_at_a_time():
     assert shown_products(html) == [f"A{n:02}" for n in range(20)]
     assert '<span>1–20 of 45</span><a href="/webhook/review?decide=2">Next →</a>' in html
     assert "Previous" not in html
-    assert "<b>45</b><span>suspicions to decide</span>" in html
+    assert "<b>45</b><span>findings to decide</span>" in html
 
 
 def test_the_last_page_of_a_queue_has_the_rest_and_a_way_back():

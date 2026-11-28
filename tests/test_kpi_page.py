@@ -255,6 +255,33 @@ def test_suspicions_reviewers_dismissed_are_counted_by_type():
     assert dismissed == {"field_missing": 0, "image_mismatch": 0, "category_suspicious": 1}
 
 
+FAILED_CHECK = finding("1", "model_unavailable", "dismissed", DAY + "08:00:00Z", DAY + "10:00:00Z")
+FAILED_CHECK_EVENTS = [
+    event(DAY + "08:00:00Z", "created", "1", "model_unavailable", actor="model"),
+    event(DAY + "10:00:00Z", "dismissed", "1", "model_unavailable"),
+]
+
+
+def test_dismissing_a_check_that_did_not_run_overrules_no_suspicion():
+    result = numbers(findings=[FAILED_CHECK], events=FAILED_CHECK_EVENTS, runs=[], calls=[])
+    now = result["current"]
+    assert (now["decisions"], now["suspicions_decided"], now["suspicions_dismissed"]) == (1, 0, 0)
+    [row] = result["defects"]
+    assert (row["type"], row["count"], row["dismissed"]) == ("model_unavailable", 1, 0)
+    assert row["source"] == "check failed"
+
+
+def test_failed_calls_are_counted_for_each_check_and_version():
+    calls = [
+        {**call("1", "image_description", "2", 0, DAY + "08:00:00Z"), "status": "failed"},
+        {**call("2", "image_description", "2", 0.002, DAY + "08:00:00Z"), "status": "ok"},
+        {**call("1", "category_check", "2", 0.001, DAY + "08:00:00Z"), "status": "ok"},
+    ]
+    category, image = numbers(findings=[], events=[], runs=[], calls=calls)["versions"]
+    assert (category["calls"], category["failed_calls"]) == (1, 0)
+    assert (image["calls"], image["failed_calls"]) == (2, 1)
+
+
 def test_suspicion_found_before_these_days_and_dismissed_in_them_is_listed():
     events = [event(DAY + "10:00:00Z", "dismissed", "1", "image_mismatch")]
     [row] = numbers(findings=[SUSPICION], events=events, runs=[], calls=[])["defects"]
@@ -346,7 +373,10 @@ def test_page_keeps_cents_of_a_small_cost_readable():
 def test_page_names_findings_and_checks_in_plain_words():
     html = page()
     assert 'Missing field<span class="src">rule</span>' in html
-    assert "<td>Image against text</td><td>1</td><td>2</td><td>0%</td><td>$2.00</td>" in html
+    assert (
+        "<td>Image against text</td><td>1</td><td>2</td><td>0%</td><td>0 of 2</td><td>$2.00</td>"
+        in html
+    )
 
 
 def test_page_says_what_reviewers_dismissed_only_where_they_did():

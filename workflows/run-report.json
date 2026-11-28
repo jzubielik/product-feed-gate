@@ -81,7 +81,7 @@
             {
               "id": "check_failed",
               "name": "check_failed",
-              "value": "={{ $json.entity === 'finding' && $json.event === 'created' && ($json.finding ?? '').startsWith('model_') ? 1 : 0 }}",
+              "value": "={{ $json.entity === 'finding' && ['created', 'found_again'].includes($json.event) && ($json.finding ?? '').startsWith('model_') ? 1 : 0 }}",
               "type": "number"
             }
           ]
