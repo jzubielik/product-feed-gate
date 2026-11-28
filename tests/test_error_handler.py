@@ -21,12 +21,23 @@ def test_only_workflows_started_from_outside_report_their_failures(path):
     assert reports == started_from_outside
 
 
+@pytest.mark.parametrize("field", ["what", "next"])
+def test_alert_has_its_own_words_for_every_workflow_that_reports(field):
+    handler = next(load(p) for p in WORKFLOWS if load(p)["id"] == HANDLER)
+    failure = next(n for n in handler["nodes"] if n["name"] == "Failure")
+    words = next(
+        a for a in failure["parameters"]["assignments"]["assignments"] if a["name"] == field
+    )
+    reporting = [w["name"] for w in map(load, WORKFLOWS) if "errorWorkflow" in w["settings"]]
+    assert [name for name in reporting if f'"{name}": ' not in words["value"]] == []
+
+
 def test_alert_is_sent_before_the_failure_is_recorded():
     handler = next(load(p) for p in WORKFLOWS if load(p)["id"] == HANDLER)
     order = ["On error"]
     while order[-1] in handler["connections"]:
         order.append(handler["connections"][order[-1]]["main"][0][0]["node"])
-    assert order == ["On error", "Failure", "Send alert", "Save event"]
+    assert order == ["On error", "Failure", "Mail", "Send alert", "Save event"]
     # The table may be what failed: recording must not stop the run that has already alerted.
     save = next(n for n in handler["nodes"] if n["name"] == "Save event")
     assert save["onError"] == "continueRegularOutput"

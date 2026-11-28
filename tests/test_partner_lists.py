@@ -101,6 +101,22 @@ def test_message_lists_every_point_and_counts_products():
     assert item["json"]["subject"] == "2 products need corrections"
 
 
+def test_mail_also_comes_laid_out_with_one_row_for_each_point():
+    findings = [
+        described(finding("A", "1", "ean_invalid"), "Bad <b>EAN</b>.", "Correct it."),
+        described(finding("A", "2", "image_mismatch"), "Wrong image.", "Replace it."),
+    ]
+    [item] = build(findings, [product("A", "1", "Shorts"), product("A", "2", "Hat")])
+    html = item["json"]["html"]
+    assert ">2 of your products are held back from the shop until the points" in html
+    assert ">Hello Partner A,</p>" in html
+    assert ">The attached list has the same points as a table.</p>" in html
+    assert html.count("<br><span") == 2
+    assert "<b>Shorts</b>" in html
+    assert "Bad &lt;b&gt;EAN&lt;/b&gt;." in html
+    assert "Corrected products are checked again with your next catalogue update." in html
+
+
 def test_findings_are_marked_sent_only_when_the_mail_left():
     lists = [
         {"json": {"partner_id": "A", "findings": [finding("A", "1", "ean_invalid")]}},

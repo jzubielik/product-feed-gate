@@ -61,12 +61,13 @@
         "fromEmail": "={{ $('When called by another workflow').first().json.from }}",
         "toEmail": "={{ $('When called by another workflow').first().json.email }}",
         "subject": "={{ $('When called by another workflow').first().json.subject }}",
-        "emailFormat": "text",
+        "emailFormat": "both",
         "text": "={{ $('When called by another workflow').first().json.message }}",
         "options": {
           "attachments": "data",
           "appendAttribution": false
-        }
+        },
+        "html": "={{ $('When called by another workflow').first().json.html }}"
       },
       "credentials": {
         "smtp": {

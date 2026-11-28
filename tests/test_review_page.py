@@ -93,7 +93,7 @@ def described(type_: str, details, source: str = "model") -> dict:
             [{"task": "image_text_match"}],
             "model",
             "could not be run",
-            "by hand",
+            "manually",
         ),
     ],
 )

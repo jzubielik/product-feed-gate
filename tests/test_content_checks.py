@@ -2,7 +2,7 @@ import json
 from functools import partial
 
 import pytest
-from n8n_code import run_node
+from n8n_code import WORKFLOWS, run_node
 
 run_node = partial(run_node, "content-checks")
 
@@ -100,6 +100,26 @@ def test_rule_findings(item, expected):
     assert found(result) == expected
     assert result["json"]["status"] == ("held" if expected else "accepted")
     assert "error" not in result["json"]
+
+
+def saved_version(item: dict) -> tuple:
+    return item["json"]["content_hash"], item["json"]["saved_content_hash"]
+
+
+def test_product_for_the_model_is_saved_without_its_version():
+    assert saved_version(apply_rules(record())) == ("h", "")
+
+
+def test_product_held_by_a_rule_is_saved_with_its_version():
+    assert saved_version(apply_rules(record(description=""))) == ("h", "h")
+
+
+def test_products_are_saved_with_the_version_the_rules_give():
+    nodes = json.loads((WORKFLOWS / "content-checks.json").read_text())["nodes"]
+    save = next(n for n in nodes if n["name"] == "Save products")
+    assert save["parameters"]["columns"]["value"]["content_hash"] == (
+        "={{ $json.saved_content_hash }}"
+    )
 
 
 def test_rule_finding_names_its_product_version():
