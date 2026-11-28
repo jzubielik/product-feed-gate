@@ -3,7 +3,7 @@ export
 
 SET ?= demo
 
-.PHONY: up down logs reset reset-state fetch categories data corrections intake partner-lists digest scenario
+.PHONY: up down logs reset reset-state fetch categories data corrections intake partner-lists digest scenario scenario-replay
 
 up:
 	@test -f .env || { echo "copy .env.example to .env and fill it in"; exit 1; }
@@ -62,11 +62,26 @@ scenario:
 		data/scenario/1-first-intake.json \
 		data/scenario/2-decisions.json \
 		data/scenario/3-partner-lists.json \
-		data/scenario/4-publish-as-it-is.json \
-		data/scenario/5-undo.json \
+		data/scenario/4-dismiss.json \
+		data/scenario/5-cancel.json \
 		data/scenario/6-corrections.json \
 		data/scenario/7-digest.json \
 		data/scenario/8-kpi.json \
-		data/scenario/9-history.json
+		data/scenario/9-history.json \
+		data/scenario/10-cancel-then-dismiss.json
+
+# The same story without the model and its cost: the tables after each of the two intakes come
+# from the snapshots of the last `make scenario`, and everything after them is played live.
+scenario-replay:
+	uv run python -m product_feed_gate.scenario --restore 1-first-intake --save out/scenario-replay \
+		data/scenario/2-decisions.json \
+		data/scenario/3-partner-lists.json \
+		data/scenario/4-dismiss.json \
+		data/scenario/5-cancel.json
+	uv run python -m product_feed_gate.scenario --restore 6-corrections --save out/scenario-replay \
+		data/scenario/7-digest.json \
+		data/scenario/8-kpi.json \
+		data/scenario/9-history.json \
+		data/scenario/10-cancel-then-dismiss.json
 
 include ci.mk

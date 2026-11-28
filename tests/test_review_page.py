@@ -1,7 +1,6 @@
 import base64
 import json
 import re
-from datetime import UTC, datetime
 from functools import partial
 
 import pytest
@@ -127,13 +126,12 @@ def test_open_findings_keep_states_to_show_and_the_partner():
     assert [f["json"]["product_id"] for f in review("Open findings", nodes, [])] == ["A", "B", "E"]
 
 
-def product(product_id: str, status: str = "held", partner_id: str = "P1") -> dict:
+def product(product_id: str, partner_id: str = "P1") -> dict:
     content = {**CONTENT, "name": product_id}
     return {
         "json": {
             "partner_id": partner_id,
             "product_id": product_id,
-            "status": status,
             "content": json.dumps(content),
         }
     }
@@ -170,12 +168,13 @@ def test_cards_keep_products_of_two_partners_apart():
     ]
 
 
-def test_cards_leave_out_products_no_longer_held():
+def test_cards_are_the_products_with_an_open_finding():
     items = [
         finding("A", "image_mismatch", "confirmed"),
         finding("B", "image_mismatch", "confirmed"),
     ]
-    nodes = {"Review page": webhook(), "Read products": [product("A", "accepted"), product("B")]}
+    # No product row: the finding belongs to nothing the page can show.
+    nodes = {"Review page": webhook(), "Read products": [product("B")]}
     cards = review("Cards", nodes, [{"json": f} for f in items])
     assert [c["json"]["product_id"] for c in cards] == ["B"]
 
@@ -188,14 +187,12 @@ TREE = ["Apparel > Shorts", "Apparel > Shorts > Cargo Shorts", "Apparel > Outerw
 PARTNERS = [{"partner_id": "P1", "email": "p1@example.com"}, {"partner_id": "P2", "email": ""}]
 
 
-def page(cards, images=None, partner: str | None = None, rows=None, products=None, **pages) -> str:
+def page(cards, images=None, partner: str | None = None, rows=None, **pages) -> str:
     """The page for these products and their findings, laid out by the Cards node."""
     held = [c["json"] for c in cards if c["json"]]
     on_cards = [f for c in held for f in c["findings"]]
     findings = rows if rows is not None else on_cards
-    rows_of_held = [
-        {"json": {**c, "status": "held", "content": json.dumps(c["content"])}} for c in held
-    ]
+    rows_of_held = [{"json": {**c, "content": json.dumps(c["content"])}} for c in held]
     laid_out = {"Review page": webhook(partner, **pages), "Read products": rows_of_held}
     cards = review("Cards", laid_out, [{"json": f} for f in on_cards])
     nodes = {
@@ -203,7 +200,6 @@ def page(cards, images=None, partner: str | None = None, rows=None, products=Non
         "Read findings": [{"json": f} for f in findings],
         "Read categories": [{"json": {"path": p}} for p in TREE],
         "Read partners": [{"json": p} for p in PARTNERS],
-        "Read published products": products or [],
         "Cards": cards,
     }
     return review("Build page", nodes, images or [{} for _ in cards])[0]["json"]["html"]
@@ -238,24 +234,24 @@ def test_page_escapes_partner_text():
     assert "<b>hat</b>" not in html
 
 
-def test_each_suspicion_has_one_form_with_both_decisions():
+def test_each_suspicion_has_one_form_with_both_verdicts():
     to_send = with_text(finding("A", "field_missing:description", "confirmed", "rule"))
     html = page([card("A", suspicion(id=7), to_send)])
     assert html.count('<form class="decision"') == 1
     assert 'name="finding" value="7"' in html
-    assert (
-        '<button class="hold" name="decision" value="hold">Hold and tell partner</button>' in html
-    )
-    assert '<button class="pass" name="decision" value="publish">Publish as it is</button>' in html
-    assert "reject" not in html.lower()
+    assert '<button class="confirm" name="decision" value="confirm">Confirm</button>' in html
+    assert '<button class="dismiss" name="decision" value="dismiss">Dismiss</button>' in html
+    for gone in ("Publish", "Hold and tell", "reject"):
+        assert gone not in html
 
 
-def test_decision_says_what_happens_to_the_product():
+def test_verdict_says_what_happens_to_the_product():
     alone = page([card("A", suspicion())])
-    assert "Stays out of the shop until the partner fixes it." in alone
-    assert "Nothing is sent to the partner." in alone
+    assert "The partner is told; the product stays out of the shop until it is corrected." in alone
+    assert "The model was wrong. Nothing is sent to the partner." in alone
     second = with_text(finding("A", "field_missing:description", "confirmed", "rule"))
-    assert "Still held by 1 other finding." in page([card("A", suspicion(), second)])
+    both = page([card("A", suspicion(), second)])
+    assert "The model was wrong. Still held by 1 other finding." in both
     assert "<b>Partner will be asked to</b> fix it." in alone
 
 
@@ -284,11 +280,11 @@ def test_category_suspicion_without_a_suggestion_has_an_empty_field():
     assert 'name="category" class="path" list="tree" value=""' in html
 
 
-def test_failed_check_can_only_be_published_or_left():
+def test_failed_check_can_only_be_dismissed_or_left():
     failed = with_text(finding("A", "model_unavailable", "needs_review"))
     html = page([card("A", failed)])
-    assert 'value="hold"' not in html
-    assert 'value="publish">Publish as it is</button>' in html
+    assert 'value="confirm"' not in html
+    assert 'value="dismiss">Dismiss</button>' in html
     assert "Left here, it stays out of the shop." in html
     assert "Partner will be asked to" not in html
 
@@ -336,9 +332,19 @@ def test_findings_to_send_are_listed_by_partner_with_the_address():
         ("P1", "1 finding · p1@example.com"),
         ("P2", "1 finding · no address on file, the list cannot be sent"),
     ]
-    assert '<span class="src">rule</span>' in html
-    assert '<span class="src">held by anna</span>' in html
+    assert "<span></span><span>Product</span><span>Found by</span><span>Action</span>" in html
+    assert '<span class="by"><span class="chip slate">Rule</span></span>' in html
+    assert '<span class="by"><span class="chip violet">Model</span></span>' in html
     assert "Nothing to decide." in html
+
+
+def test_finding_to_send_is_described_under_the_products_name():
+    html = to_send_page()
+    row = (
+        '<div class="name">A<small>A</small>'
+        '<p class="finding"><b>Wrong &lt;script&gt;alert(1)&lt;/script&gt;</b> Fix it.</p></div>'
+    )
+    assert row in html
 
 
 def test_findings_to_send_show_the_product_image():
@@ -353,23 +359,16 @@ def sent(product_id: str, at: str, **fields) -> dict:
     )
 
 
-def test_findings_with_the_partner_are_listed_longest_waiting_first():
+def test_findings_with_the_partner_are_counted_here_and_listed_on_the_other_page():
     cards = [
         card("A", sent("A", "2020-01-03T00:00:00Z", id=21)),
         card("B", sent("B", "2020-01-01T00:00:00Z", id=22, partner_id="P2"), partner_id="P2"),
-        card("C", sent("C", "2020-01-02T00:00:00Z", id=23)),
     ]
-    html = page(cards, [{"json": {}, "binary": JPEG}, {}, {}])
-    zone = html.split("Waiting for the partner's correction</h2>")[1].split("<section>")[0]
-    assert re.findall(r"<h3>([^<]+)</h3><p>(\d) findings?", zone) == [("P2", "1"), ("P1", "2")]
-    assert re.findall(r'<div class="name">([^<]+)<small>', zone) == ["B", "C", "A"]
-    assert zone.count('<img class="thumb" src="data:image/jpeg;base64,') == 1
-    assert zone.count('<div class="thumb"></div>') == 2
-    assert re.search(r"Sent \d+ d ago", zone)
-    assert zone.count('name="decision" value="waive"') == 3
-    assert '<input type="hidden" name="finding" value="22">' in zone
-    assert "Nothing to decide." in html
-    assert "Nothing waits to be sent." in html
+    html = page(cards)
+    assert "<b>2</b><span>findings waiting for a partner's correction" in html
+    assert "Waiting for the partner's correction</h2>" not in html
+    assert 'name="decision" value="waive"' not in html
+    assert '<a href="/webhook/history">Findings reviewers decided</a>' in html
 
 
 def test_figure_counts_findings_with_partners_and_the_oldest_sending():
@@ -386,14 +385,18 @@ def test_a_list_can_be_sent_now_only_to_a_partner_with_an_address():
     assert '<input type="hidden" name="partner" value="P1">' in html
 
 
-def test_a_finding_to_send_can_be_dropped_and_a_held_suspicion_sent_back():
+def test_only_a_reviewers_confirmation_can_be_cancelled_before_the_list_goes_out():
     html = to_send_page()
-    assert html.count('name="decision" value="drop"') == 2
-    assert html.count('name="decision" value="review"') == 1
-    back_to_review = '<input type="hidden" name="finding" value="12">' + (
-        '<input type="hidden" name="decision" value="review">'
+    assert html.count('name="decision" value="cancel"') == 1
+    cancelled = '<input type="hidden" name="finding" value="12">' + (
+        '<input type="hidden" name="decision" value="cancel">'
     )
-    assert back_to_review in html
+    assert cancelled in html
+    assert '<button class="small">Cancel</button>' in html
+    # The rule's finding goes to the partner whatever the reviewer thinks of it.
+    assert '<span class="chip slate">Rule</span></span><span class="acts"></span>' in html
+    for gone in ("Don't send", "Publish", "Back to review", 'value="drop"', 'value="review"'):
+        assert gone not in html
 
 
 def test_a_failed_check_is_never_listed_for_the_partner():
@@ -420,7 +423,6 @@ def test_empty_page_says_nothing_to_decide_or_send():
     html = page([{"json": {}}])
     assert "Nothing to decide." in html
     assert "Nothing waits to be sent." in html
-    assert "Nothing waits for a partner." in html
 
 
 def test_description_is_folded_and_escaped():
@@ -435,58 +437,10 @@ def test_confidence_always_has_two_decimals():
     assert "Model, confidence 0.90" in html
 
 
-def published_page(partner: str | None = None) -> str:
-    today = datetime.now(UTC).strftime("%Y-%m-%dT09:42:00.000Z")
-    rows = [
-        finding("A", "image_mismatch", "dismissed", id=21, decided_by="anna", decided_at=today),
-        finding(
-            "B", "ean_invalid", "dismissed", "rule", id=22, decided_by="anna", decided_at=today
-        ),
-        finding(
-            "C",
-            "image_mismatch",
-            "dismissed",
-            id=23,
-            decided_by="anna",
-            decided_at="2020-01-01T10:00:00Z",
-        ),
-        finding("D", "image_mismatch", "dismissed", id=24, decided_by="anna", decided_at=today),
-        finding("E", "image_mismatch", "dismissed", id=25, decided_at=today),
-        finding(
-            "F",
-            "ean_invalid",
-            "dismissed",
-            "rule",
-            id=26,
-            decided_by="anna",
-            decided_at=today,
-            partner_id="P2",
-        ),
-    ]
-    products = [product(p, "accepted") for p in "ABCE"] + [product("D", "held")]
-    products.append(product("F", "accepted", partner_id="P2"))
-    return page([{"json": {}}], partner=partner, rows=rows, products=products)
-
-
-def test_products_published_by_decision_today_can_be_undone():
-    html = published_page()
-    undo = re.findall(
-        r'name="finding" value="(\d+)"><input type="hidden" name="decision" value="undo"', html
-    )
-    assert sorted(undo) == ["21", "22", "26"]
-    assert "09:42 · anna" in html
-    assert "<b>A</b> (A) · dropped suspicion: image doesn&#39;t match the text" in html
-    assert "<b>B</b> (B) · dropped finding: invalid EAN" in html
-
-
-def test_published_products_follow_the_partner_filter():
-    html = published_page(partner="P2")
-    assert 'name="finding" value="26"' in html
-    assert 'name="finding" value="21"' not in html
-
-
-def test_nothing_published_today_is_said_plainly():
-    assert "No product was published by a decision today." in page([{"json": {}}])
+def test_decisions_already_made_are_not_listed_on_this_page():
+    html = page([card("A", suspicion())])
+    assert "Published by decision today" not in html
+    assert 'name="decision" value="undo"' not in html
 
 
 def test_models_reason_is_shown_as_a_note_to_the_reviewer():
@@ -494,15 +448,6 @@ def test_models_reason_is_shown_as_a_note_to_the_reviewer():
     html = page([card("A", suspicion(details=details))])
     assert "<b>Model's note</b> Shows bottles &lt;b&gt;not&lt;/b&gt; a hat." in html
     assert "Model's note" not in page([card("A", suspicion())])
-
-
-def test_a_product_published_without_the_correction_is_listed_and_can_be_undone():
-    today = datetime.now(UTC).strftime("%Y-%m-%dT09:42:00.000Z")
-    rows = [finding("A", "image_mismatch", "waived", id=31, decided_by="anna", decided_at=today)]
-    html = page([{"json": {}}], rows=rows, products=[product("A", "accepted")])
-    assert "published without the correction: image doesn&#39;t match the text" in html
-    assert '<input type="hidden" name="finding" value="31">' in html
-    assert 'name="decision" value="undo"' in html
 
 
 def queue_of(count: int) -> list:
@@ -549,17 +494,19 @@ def test_only_shown_products_have_their_image_fetched():
 
 
 def test_zones_turn_their_pages_apart():
-    waiting = [
-        card(f"B{n:02}", sent(f"B{n:02}", f"2020-01-01T00:{n:02}:00Z", id=200 + n))
+    to_send = [
+        card(
+            f"B{n:02}",
+            with_text(finding(f"B{n:02}", "ean_invalid", "confirmed", "rule", id=200 + n)),
+        )
         for n in range(25)
     ]
-    html = page(queue_of(45) + waiting, decide="2", waiting="2")
-    zone = html.split("Waiting for the partner's correction</h2>")[1].split("<section>")[0]
+    html = page(queue_of(45) + to_send, decide="2", send="2")
+    zone = html.split("To send</h2>")[1]
     assert re.findall(r'<div class="name">(B\d\d)<small>', zone) == [f"B{n}" for n in range(20, 25)]
-    assert "<p>25 findings · oldest sent" in zone
-    assert '<a href="/webhook/review?decide=2">← Previous</a><span>21–25 of 25</span>' in zone
     assert shown_products(html) == [f"A{n:02}" for n in range(20, 40)]
-    assert '<a href="/webhook/review?decide=3&amp;waiting=2">Next →</a>' in html
+    assert '<a href="/webhook/review?decide=3&amp;send=2">Next →</a>' in html
+    assert '<a href="/webhook/review?decide=2">← Previous</a><span>21–25 of 25</span>' in zone
 
 
 def test_findings_to_send_are_paged_with_the_partners_whole_count():

@@ -69,15 +69,13 @@ FINDINGS = [
     finding("2", "category_suspicious", "dismissed", "2026-11-26T08:00:00Z",
             "2026-11-26T11:00:00Z"),
     finding("3", "image_mismatch", "resolved", "2026-11-25T08:00:00Z", "2026-11-27T08:00:00Z"),
-    finding("4", "ean_invalid", "dismissed", "2026-11-26T08:00:00Z", "2026-11-26T12:00:00Z",
-            source="rule"),
+    finding("4", "ean_invalid", "superseded", "2026-11-24T06:00:00Z", source="rule"),
     finding("5", "image_mismatch", "needs_review", "2026-11-26T08:00:00Z"),
     finding("6", "image_mismatch", "dismissed", "2026-11-15T08:00:00Z", "2026-11-15T09:00:00Z"),
 ]  # fmt: skip
 EVENTS = [
     event("2026-11-26T10:00:00Z", "confirmed", "1", "image_mismatch"),
     event("2026-11-26T11:00:00Z", "dismissed", "2", "category_suspicious"),
-    event("2026-11-27T08:00:00Z", "waived", "7", "image_mismatch", actor="ben"),
     event("2026-11-26T13:00:00Z", "returned_to_review", "8", "image_mismatch"),
     event("2026-11-27T07:00:00Z", "sent_to_partner", "1", "image_mismatch", actor="partner-lists"),
     # Told on the 25th, corrected two days later.
@@ -95,7 +93,6 @@ EVENTS = [
     event("2026-11-26T08:00:00Z", "created", "10", "field_missing:brand", actor="rules"),
     event("2026-11-26T08:00:00Z", "held", "9", actor="rules"),
     event("2026-11-27T08:00:00Z", "confirmed", "3", "image_mismatch"),
-    event("2026-11-26T12:00:00Z", "dismissed", "4", "ean_invalid"),
     event("2026-11-15T09:00:00Z", "dismissed", "6", "image_mismatch"),
 ]
 CALLS = [
@@ -143,13 +140,13 @@ def test_time_not_needed_is_accepted_products_times_the_assumed_minutes():
 
 
 def test_decisions_are_what_people_decided_not_what_workflows_did():
-    assert numbers()["current"]["decisions"] == 5
+    assert numbers()["current"]["decisions"] == 3
 
 
-def test_dropped_suspicions_count_only_the_models_findings_decided_in_the_period():
+def test_dismissed_suspicions_count_only_the_models_findings_decided_in_the_period():
     now = numbers()["current"]
-    assert (now["suspicions_decided"], now["suspicions_dropped"]) == (3, 1)
-    assert now["dropped_share"] == pytest.approx(1 / 3)
+    assert (now["suspicions_decided"], now["suspicions_dismissed"]) == (3, 1)
+    assert now["dismissed_share"] == pytest.approx(1 / 3)
 
 
 DAY = "2026-11-26T"
@@ -163,38 +160,34 @@ def story(*steps: tuple[str, str]) -> dict:
 
 
 def verdict(now: dict) -> tuple:
-    return now["suspicions_decided"], now["suspicions_dropped"], now["waived"]
+    return now["suspicions_decided"], now["suspicions_dismissed"]
 
 
 @pytest.mark.parametrize(
-    ("steps", "decided_dropped_waived", "hours_to_decision"),
+    ("steps", "decided_dismissed", "hours_to_decision"),
     [
-        ([("10", "confirmed")], (1, 0, 0), 2),
-        ([("10", "dismissed")], (1, 1, 0), 2),
-        # Held, then not sent after all: the reviewer changed the verdict.
-        ([("10", "confirmed"), ("11", "dismissed")], (1, 1, 0), 3),
-        # The drop was undone, so the holding stands again.
-        ([("10", "confirmed"), ("11", "dismissed"), ("12", "decision_undone")], (1, 0, 0), 2),
-        ([("10", "dismissed"), ("11", "decision_undone")], (0, 0, 0), None),
-        ([("10", "confirmed"), ("11", "returned_to_review")], (0, 0, 0), None),
-        # Publishing despite a sent finding is no verdict on the suspicion.
-        ([("10", "confirmed"), ("11", "waived")], (1, 0, 1), 2),
-        ([("10", "confirmed"), ("11", "waived"), ("12", "decision_undone")], (1, 0, 0), 2),
-        # The decision taken back was made before the events that were read.
-        ([("10", "decision_undone")], (0, 0, 0), None),
-        ([("10", "returned_to_review"), ("11", "confirmed")], (1, 0, 0), 3),
+        ([("10", "confirmed")], (1, 0), 2),
+        ([("10", "dismissed")], (1, 1), 2),
+        ([("10", "confirmed"), ("11", "returned_to_review")], (0, 0), None),
+        ([("10", "dismissed"), ("11", "returned_to_review")], (0, 0), None),
+        # Cancelled and decided again: the second verdict is the one that stands.
+        ([("10", "confirmed"), ("11", "returned_to_review"), ("12", "dismissed")], (1, 1), 4),
+        ([("10", "dismissed"), ("11", "returned_to_review"), ("12", "confirmed")], (1, 0), 4),
+        # The verdict cancelled was given before the events that were read.
+        ([("10", "returned_to_review")], (0, 0), None),
+        ([("10", "returned_to_review"), ("11", "confirmed")], (1, 0), 3),
     ],
 )
-def test_verdict_on_a_suspicion_is_the_last_decision_that_stands(
-    steps, decided_dropped_waived, hours_to_decision
+def test_verdict_on_a_suspicion_is_the_last_one_that_stands(
+    steps, decided_dismissed, hours_to_decision
 ):
     now = story(*steps)
-    assert verdict(now) == decided_dropped_waived
+    assert verdict(now) == decided_dismissed
     assert now["to_decision_median_ms"] == (hours_to_decision and hours_to_decision * HOUR)
 
 
-def test_decisions_count_the_ones_undone_later_and_not_the_undoing():
-    now = story(("10", "confirmed"), ("11", "waived"), ("12", "decision_undone"))
+def test_decisions_count_the_ones_cancelled_later_and_not_the_cancelling():
+    now = story(("10", "confirmed"), ("11", "returned_to_review"), ("12", "dismissed"))
     assert now["decisions"] == 2
 
 
@@ -211,12 +204,12 @@ def test_decision_on_a_finding_of_another_version_is_its_own():
     events = [
         event(DAY + "10:00:00Z", "dismissed", "1", "image_mismatch"),
         {
-            **event(DAY + "11:00:00Z", "decision_undone", "1", "image_mismatch"),
+            **event(DAY + "11:00:00Z", "returned_to_review", "1", "image_mismatch"),
             "content_hash": "v2",
         },
     ]
     now = numbers(findings=[SUSPICION], events=events, runs=[], calls=[])["current"]
-    assert verdict(now) == (1, 1, 0)
+    assert verdict(now) == (1, 1)
 
 
 def test_time_to_decision_is_the_median_with_the_longest_beside_it():
@@ -232,9 +225,8 @@ def test_a_correction_is_a_new_version_of_a_finding_the_partner_was_told_about()
     assert now["to_correction_median_ms"] == 48 * HOUR
 
 
-def test_waived_findings_are_set_against_the_findings_sent():
-    now = numbers()["current"]
-    assert (now["sent"], now["waived"]) == (3, 1)
+def test_findings_sent_are_the_ones_partners_were_told_about():
+    assert numbers()["current"]["sent"] == 3
 
 
 def test_cost_is_summed_and_set_against_products_the_model_checked():
@@ -246,7 +238,7 @@ def test_cost_is_summed_and_set_against_products_the_model_checked():
 def test_previous_period_has_its_own_figures():
     before = numbers()["previous"]
     assert (before["checked"], before["accepted_share"]) == (2, 0.5)
-    assert (before["suspicions_decided"], before["suspicions_dropped"]) == (1, 1)
+    assert (before["suspicions_decided"], before["suspicions_dismissed"]) == (1, 1)
     assert before["cost_usd"] == pytest.approx(0.005)
 
 
@@ -255,30 +247,28 @@ def test_findings_are_counted_by_type_with_missing_fields_as_one():
         ("field_missing", "rule", 2),
         ("image_mismatch", "model", 2),
         ("category_suspicious", "model", 1),
-        ("ean_invalid", "rule", 0),
     ]
 
 
-def test_findings_reviewers_overruled_are_counted_by_type():
-    overruled = {d["type"]: (d["dropped"], d["published"]) for d in numbers()["defects"]}
-    assert overruled == {
-        "field_missing": (0, 0),
-        # Published despite the finding the partner has.
-        "image_mismatch": (0, 1),
-        "category_suspicious": (1, 0),
-        # A rule's finding found before these days and dropped in them.
-        "ean_invalid": (1, 0),
-    }
+def test_suspicions_reviewers_dismissed_are_counted_by_type():
+    dismissed = {d["type"]: d["dismissed"] for d in numbers()["defects"]}
+    assert dismissed == {"field_missing": 0, "image_mismatch": 0, "category_suspicious": 1}
 
 
-def test_overruling_that_was_undone_is_not_counted():
+def test_suspicion_found_before_these_days_and_dismissed_in_them_is_listed():
+    events = [event(DAY + "10:00:00Z", "dismissed", "1", "image_mismatch")]
+    [row] = numbers(findings=[SUSPICION], events=events, runs=[], calls=[])["defects"]
+    assert (row["source"], row["count"], row["dismissed"]) == ("model", 0, 1)
+
+
+def test_dismissal_that_was_cancelled_is_not_counted():
     events = [
         event(DAY + "08:00:00Z", "created", "1", "image_mismatch", actor="model"),
         event(DAY + "10:00:00Z", "dismissed", "1", "image_mismatch"),
-        event(DAY + "11:00:00Z", "decision_undone", "1", "image_mismatch"),
+        event(DAY + "11:00:00Z", "returned_to_review", "1", "image_mismatch"),
     ]
     [row] = numbers(findings=[SUSPICION], events=events, runs=[], calls=[])["defects"]
-    assert (row["count"], row["dropped"], row["published"]) == (1, 0, 0)
+    assert (row["count"], row["dismissed"]) == (1, 0)
 
 
 def test_each_check_and_version_has_its_cost_and_its_suspicions():
@@ -289,10 +279,10 @@ def test_each_check_and_version_has_its_cost_and_its_suspicions():
         2,
     )
     assert category["cost_per_1000_usd"] == pytest.approx(1.0)
-    assert (category["suspicions_decided"], category["suspicions_dropped"]) == (1, 1)
+    assert (category["suspicions_decided"], category["suspicions_dismissed"]) == (1, 1)
     assert (image["task"], image["calls"]) == ("image_text_match", 2)
     assert image["cost_per_1000_usd"] == pytest.approx(2.0)
-    assert (image["suspicions_decided"], image["dropped_share"]) == (2, 0)
+    assert (image["suspicions_decided"], image["dismissed_share"]) == (2, 0)
 
 
 def test_days_and_months_are_figures_of_their_own_span():
@@ -317,7 +307,7 @@ def test_nothing_recorded_gives_no_shares_and_no_times():
     now = result["current"]
     assert (now["checked"], now["decisions"], now["cost_usd"]) == (0, 0, 0)
     assert now["accepted_share"] is None
-    assert now["dropped_share"] is None
+    assert now["dismissed_share"] is None
     assert now["to_decision_median_ms"] is None
     assert now["cost_per_1000_usd"] is None
     assert (result["defects"], result["versions"]) == ([], [])
@@ -359,12 +349,14 @@ def test_page_names_findings_and_checks_in_plain_words():
     assert "<td>Image against text</td><td>1</td><td>2</td><td>0%</td><td>$2.00</td>" in html
 
 
-def test_page_says_what_reviewers_overruled_only_where_they_did():
+def test_page_says_what_reviewers_dismissed_only_where_they_did():
     html = page()
-    assert '<span class="src">model</span><small class="over">1 dropped</small></span>' in html
-    assert '<small class="over">1 published anyway</small>' in html
+    assert '<span class="src">model</span><small class="over">1 dismissed</small></span>' in html
+    assert html.count('<small class="over">') == 1
     assert 'Missing field<span class="src">rule</span></span>' in html
-    assert "a day, undone ones included" in html
+    assert "a day, cancelled ones included" in html
+    for gone in ("Published", "published", "undone"):
+        assert gone not in html
 
 
 def test_page_escapes_what_the_tables_hold():

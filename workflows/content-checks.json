@@ -379,7 +379,6 @@
             "partner_id": "={{ $json.partner_id }}",
             "product_id": "={{ $json.product_id }}",
             "content_hash": "={{ $json.content_hash }}",
-            "status": "={{ $json.status }}",
             "checked_at": "={{ $json.checked_at }}",
             "content": "={{ $json.content }}"
           },
@@ -406,15 +405,6 @@
             {
               "id": "content_hash",
               "displayName": "content_hash",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "status",
-              "displayName": "status",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -1081,7 +1071,6 @@
             "partner_id": "={{ $json.partner_id }}",
             "product_id": "={{ $json.product_id }}",
             "content_hash": "={{ $json.content_hash }}",
-            "status": "={{ $json.status }}",
             "checked_at": "={{ $json.checked_at }}",
             "content": "={{ $json.content }}"
           },
@@ -1108,15 +1097,6 @@
             {
               "id": "content_hash",
               "displayName": "content_hash",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "status",
-              "displayName": "status",
               "required": false,
               "defaultMatch": false,
               "display": true,

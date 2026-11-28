@@ -6,13 +6,13 @@
     {
       "partner_id": "demo-partner-a",
       "product_id": "P-9064",
-      "status": "accepted",
+      "held": false,
       "findings": []
     },
     {
       "partner_id": "demo-partner-b",
       "product_id": "P-1865",
-      "status": "accepted",
+      "held": false,
       "findings": [
         [
           "category_suspicious",
@@ -23,7 +23,7 @@
     {
       "partner_id": "demo-partner-a",
       "product_id": "P-6646",
-      "status": "held",
+      "held": true,
       "findings": [
         [
           "image_mismatch",
@@ -34,7 +34,7 @@
     {
       "partner_id": "demo-partner-b",
       "product_id": "P-6482",
-      "status": "held",
+      "held": true,
       "findings": [
         [
           "image_mismatch",
@@ -49,7 +49,7 @@
     {
       "partner_id": "demo-partner-a",
       "product_id": "P-575",
-      "status": "accepted",
+      "held": false,
       "findings": [
         [
           "field_missing:description",
@@ -72,26 +72,26 @@
       "event": "confirmed"
     },
     {
-      "partner_id": "demo-partner-a",
-      "product_id": "P-6646",
-      "finding": "image_mismatch",
-      "event": "waived"
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
+      "finding": "category_suspicious",
+      "event": "dismissed"
     },
     {
-      "partner_id": "demo-partner-a",
-      "product_id": "P-6646",
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
       "finding": "",
       "event": "accepted"
     },
     {
-      "partner_id": "demo-partner-a",
-      "product_id": "P-6646",
-      "finding": "image_mismatch",
-      "event": "decision_undone"
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
+      "finding": "category_suspicious",
+      "event": "returned_to_review"
     },
     {
-      "partner_id": "demo-partner-a",
-      "product_id": "P-6646",
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
       "finding": "",
       "event": "held"
     }

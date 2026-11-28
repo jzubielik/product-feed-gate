@@ -1,0 +1,191 @@
+{
+  "decisions": [
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "type": "image_mismatch",
+      "decision": "confirm"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "type": "image_mismatch",
+      "decision": "cancel"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "type": "image_mismatch",
+      "decision": "dismiss"
+    }
+  ],
+  "products": [
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-9064",
+      "held": false,
+      "findings": []
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
+      "held": false,
+      "findings": [
+        [
+          "category_suspicious",
+          "resolved"
+        ]
+      ]
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "held": true,
+      "findings": [
+        [
+          "image_mismatch",
+          "sent_to_partner"
+        ]
+      ]
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "held": false,
+      "findings": [
+        [
+          "image_mismatch",
+          "superseded"
+        ],
+        [
+          "image_mismatch",
+          "dismissed"
+        ]
+      ]
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-575",
+      "held": false,
+      "findings": [
+        [
+          "field_missing:description",
+          "resolved"
+        ]
+      ]
+    }
+  ],
+  "reviewer_events": [
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "finding": "image_mismatch",
+      "event": "confirmed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "finding": "image_mismatch",
+      "event": "confirmed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
+      "finding": "category_suspicious",
+      "event": "dismissed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
+      "finding": "",
+      "event": "accepted"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
+      "finding": "category_suspicious",
+      "event": "returned_to_review"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-1865",
+      "finding": "",
+      "event": "held"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "finding": "image_mismatch",
+      "event": "confirmed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "finding": "image_mismatch",
+      "event": "returned_to_review"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "finding": "image_mismatch",
+      "event": "dismissed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "finding": "",
+      "event": "accepted"
+    }
+  ],
+  "sent_as_in": "3-partner-lists",
+  "run": {
+    "pulled": 3,
+    "unchanged": 0,
+    "held_by_rules": 0,
+    "held_by_model": 1,
+    "accepted": 2,
+    "check_failed": 0
+  },
+  "kpi": {
+    "pulls": 2,
+    "checked": 8,
+    "unchanged": 0,
+    "accepted": 3,
+    "held_by_model": 4,
+    "held_by_rules": 1,
+    "by_model": 7,
+    "check_failed": 0,
+    "sent": 3,
+    "corrections": 2,
+    "still_wrong": 1,
+    "decisions": 5,
+    "suspicions_decided": 3,
+    "suspicions_dismissed": 1
+  },
+  "history": [
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6482",
+      "type": "image_mismatch",
+      "found_by": "model",
+      "status": "dismissed",
+      "action": "cancel"
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-6646",
+      "type": "image_mismatch",
+      "found_by": "model",
+      "status": "sent",
+      "action": ""
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-575",
+      "type": "field_missing:description",
+      "found_by": "rule",
+      "status": "fixed",
+      "action": ""
+    }
+  ]
+}

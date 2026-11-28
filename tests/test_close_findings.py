@@ -28,7 +28,7 @@ def close(findings: list, products: list) -> dict:
     return {c["json"]["id"]: c["json"] for c in run_node("Close earlier versions", nodes, [])}
 
 
-@pytest.mark.parametrize("state", ["needs_review", "confirmed", "sent_to_partner", "waived"])
+@pytest.mark.parametrize("state", ["needs_review", "confirmed", "sent_to_partner"])
 def test_open_finding_of_an_earlier_version_without_a_repeat_is_resolved(state):
     closed = close([finding(1, "A", "category_suspicious", state, "v1")], [product("A", "v2")])
     assert (closed[1]["state"], closed[1]["superseded_by"]) == ("resolved", "")

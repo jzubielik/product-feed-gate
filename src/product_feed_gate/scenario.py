@@ -18,6 +18,7 @@ import urllib.request
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 
@@ -39,16 +40,9 @@ HISTORY_PAGE = (
     "Rows",
     ("History page", "Describe findings", "Fetch image", "Build page", "Respond"),
 )
-HISTORY_ROW = (
-    "partner_id",
-    "product_id",
-    "type",
-    "found_by",
-    "partner_told",
-    "correction",
-    "product_now",
-    "action",
-)
+HISTORY_ROW = ("partner_id", "product_id", "type", "found_by", "status", "action")
+# States of a finding that keep its product out of the shop.
+HOLDING = ("needs_review", "confirmed", "sent_to_partner")
 
 # Sends one decision on a finding, by its row id, and returns the HTTP status.
 Post = Callable[[str, str], int]
@@ -144,23 +138,29 @@ def mail_differences(expected: list[dict], mails: list[dict]) -> list[str]:
 
 
 def product_differences(expected: list[dict], products: list[dict], findings: list[dict]) -> list:
-    """Products whose status or findings are not the expected ones, one line each."""
-    status = {(p["partner_id"], p["product_id"]): p["status"] for p in products}
+    """Products whose findings, or being held by them, are not as expected, one line each."""
+    known = {(p["partner_id"], p["product_id"]) for p in products}
     found: dict[tuple, list] = {}
     for f in findings:
         found.setdefault((f["partner_id"], f["product_id"]), []).append([f["type"], f["state"]])
     differences = []
     for want in expected:
         key = (want["partner_id"], want["product_id"])
-        wanted = (want["status"], sorted(want["findings"]))
-        got = (status.get(key), sorted(found.get(key, [])))
-        if got != wanted:
+        if key not in known:
+            differences.append(f"{key[0]} {key[1]}: not in products")
+            continue
+        got = sorted(found.get(key, []))
+        # No status is stored: a product is held as long as one of its findings holds it.
+        held = any(state in HOLDING for _, state in got)
+        if (held, got) != (want["held"], sorted(want["findings"])):
             differences.append(
-                f"{key[0]} {key[1]}: expected status={wanted[0]} findings={wanted[1]}, "
-                f"got status={got[0]} findings={got[1]}"
+                f"{key[0]} {key[1]}: expected held={want['held']} findings="
+                f"{sorted(want['findings'])}, got held={held} findings={got}"
             )
     listed = {(want["partner_id"], want["product_id"]) for want in expected}
-    differences += [f"{k[0]} {k[1]}: not expected in products" for k in status if k not in listed]
+    differences += [
+        f"{k[0]} {k[1]}: not expected in products" for k in sorted(known) if k not in listed
+    ]
     return differences
 
 
@@ -199,39 +199,46 @@ def run_differences(expected: dict, runs: list[dict]) -> list[str]:
     return differences
 
 
-def holder_differences(expected: list[dict], findings: list[dict]) -> list[str]:
-    """Findings that should name the reviewer who held them and do not."""
-    differences = []
-    for want in expected:
-        matching = [f for f in findings if all(f[k] == want[k] for k in SAME_FINDING)]
-        if not matching or not max(matching, key=lambda f: f["created_at"])["decided_by"]:
-            differences.append(
-                f"{want['partner_id']} {want['product_id']}: {want['type']} "
-                "does not name the reviewer who held it"
-            )
-    return differences
-
-
 def sending_differences(then: list[dict], now: list[dict]) -> list[str]:
     """Findings the partner already had whose time of sending is not what it was."""
-    with_partner = ("sent_to_partner", "waived")
-    before = {f["id"]: f for f in then if f["state"] in with_partner}
+    before = {f["id"]: f for f in then if f["state"] == "sent_to_partner"}
     return [
         f"{f['partner_id']} {f['product_id']}: {f['type']} was sent at "
         f"{before[f['id']]['updated_at']}, now says {f['updated_at']}"
         for f in now
         if f["id"] in before
-        and f["state"] in with_partner
+        and f["state"] == "sent_to_partner"
         and f["updated_at"] != before[f["id"]]["updated_at"]
     ]
 
 
-def latest_snapshot(folder: Path, step: str) -> dict:
-    """The tables as the last run of an earlier step left them."""
-    saved = sorted(folder.glob(f"*-{step}.json"))
+def latest_snapshot(folder: Path, step: str, not_after: str = "") -> dict:
+    """The tables as the last run of a step left them, or the last one up to a moment."""
+    saved = [json.loads(path.read_text()) for path in sorted(folder.glob(f"*-{step}.json"))]
+    saved = [snap for snap in saved if not not_after or snap["taken_at"] <= not_after]
     if not saved:
         raise SystemExit(f"no snapshot of {step} in {folder}: run that step first")
-    return json.loads(saved[-1].read_text())
+    return saved[-1]
+
+
+def number(step: str) -> int:
+    return int(step.split("-")[0])
+
+
+def restore(n8n: n8n_setup.N8n, project_id: str, tables: dict) -> None:
+    """Puts the state tables back as a snapshot has them, every row under the id it had."""
+    n8n_setup.drop_tables(n8n, project_id, STATE)
+    created = n8n_setup.ensure_tables(n8n, project_id)
+    for name in STATE:
+        rows = sorted(tables[name], key=lambda row: row["id"])
+        # Findings point at each other by id, and new tables number their rows from 1.
+        if [row["id"] for row in rows] != list(range(1, len(rows) + 1)):
+            raise SystemExit(f"{name}: the snapshot's rows are not numbered from 1 without gaps")
+        if rows:
+            # A snapshot taken before a column was removed still has it.
+            columns = {column.split(":")[0] for column in n8n_setup.TABLES[name]}
+            kept = [{k: v for k, v in row.items() if k in columns} for row in rows]
+            n8n_setup.insert(n8n, project_id, created[name], kept)
 
 
 def unflatted(values: list):
@@ -345,14 +352,31 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("steps", type=Path, nargs="+", help="step files, in the order to play")
     parser.add_argument("--save", type=Path, default=Path("out/scenario"), help="snapshot folder")
     parser.add_argument("--answer-key", type=Path, default=Path("out/feed/answer_key.json"))
+    parser.add_argument("--restore", help="start from the tables a step left, without the model")
+    parser.add_argument("--recorded", type=Path, default=Path("out/scenario"))
     args = parser.parse_args(argv)
     # One sign-in for all the steps: n8n limits how often an account may sign in.
     n8n, project_id = n8n_setup.connect()
+    earlier = partial(latest_snapshot, args.save)
+    if args.restore:
+        start = latest_snapshot(args.recorded, args.restore)
+        restore(n8n, project_id, start["tables"])
+        print(f"tables restored from {args.restore} of {start['taken_at']}")
+        earlier = partial(recorded_or_played, args.recorded, args.save, args.restore, start)
     for step in args.steps:
-        play(step, n8n, project_id, args.save, args.answer_key)
+        play(step, n8n, project_id, args.save, args.answer_key, earlier)
 
 
-def play(step: Path, n8n: n8n_setup.N8n, project_id: str, save: Path, answer_key: Path) -> None:
+def recorded_or_played(recorded: Path, save: Path, restored: str, start: dict, step: str) -> dict:
+    """An earlier step's tables: of the recorded run up to the restored step, played ones after."""
+    if number(step) <= number(restored):
+        return latest_snapshot(recorded, step, not_after=start["taken_at"])
+    return latest_snapshot(save, step)
+
+
+def play(
+    step: Path, n8n: n8n_setup.N8n, project_id: str, save: Path, answer_key: Path, earlier
+) -> None:
     """Plays one step and stops the scenario when the tables are not what it should leave."""
     expected = json.loads(step.read_text())
     start = datetime.now(UTC)
@@ -374,10 +398,9 @@ def play(step: Path, n8n: n8n_setup.N8n, project_id: str, save: Path, answer_key
         *run_differences(expected["run"], tables["runs"]),
         *event_differences(expected.get("reviewer_events", []), tables["events"]),
         *mail_differences(expected.get("mails", []), mails),
-        *holder_differences(expected.get("held_by_a_reviewer", []), tables["findings"]),
     ]
-    if earlier := expected.get("sent_as_in"):
-        sent = latest_snapshot(save, earlier)["tables"]["findings"]
+    if before := expected.get("sent_as_in"):
+        sent = earlier(before)["tables"]["findings"]
         differences += sending_differences(sent, tables["findings"])
     kept = {**tables, "mails": mails}
     if "kpi" in expected:

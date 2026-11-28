@@ -17,7 +17,6 @@ TABLES = {
         "product_id",
         "content_hash",
         "content",
-        "status",
         "checked_at",
     ],
     "findings": [

@@ -1,5 +1,7 @@
 import json
+from collections import Counter
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -7,19 +9,19 @@ import pytest
 from product_feed_gate import scenario
 
 EXPECTED = [
-    {"partner_id": "P1", "product_id": "A", "status": "accepted", "findings": []},
+    {"partner_id": "P1", "product_id": "A", "held": False, "findings": []},
     {
         "partner_id": "P1",
         "product_id": "B",
-        "status": "held",
+        "held": True,
         "findings": [["image_mismatch", "superseded"], ["image_mismatch", "needs_review"]],
     },
 ]
 RUN = {"pulled": 5, "unchanged": 1, "held_by_rules": 1, "held_by_model": 2, "accepted": 1}
 
 
-def product(product_id: str, status: str, partner_id: str = "P1") -> dict:
-    return {"partner_id": partner_id, "product_id": product_id, "status": status}
+def product(product_id: str, partner_id: str = "P1") -> dict:
+    return {"partner_id": partner_id, "product_id": product_id}
 
 
 def finding(row_id, product_id, state, version="v2", superseded_by="", partner_id="P1") -> dict:
@@ -34,7 +36,7 @@ def finding(row_id, product_id, state, version="v2", superseded_by="", partner_i
     }
 
 
-PRODUCTS = [product("A", "accepted"), product("B", "held")]
+PRODUCTS = [product("A"), product("B")]
 FOUND = [finding(1, "B", "superseded", "v1", "2"), finding(2, "B", "needs_review")]
 
 
@@ -48,27 +50,43 @@ def test_matching_tables_have_no_differences():
     assert scenario.run_differences(RUN, [run()]) == []
 
 
-def test_wrong_status_and_findings_name_the_product():
-    products = [product("A", "held"), product("B", "held")]
-    [difference] = scenario.product_differences(EXPECTED, products, [*FOUND, finding(3, "A", "x")])
-    assert difference.startswith("P1 A: expected status=accepted findings=[]")
-    assert "got status=held findings=[['image_mismatch', 'x']]" in difference
+def test_product_held_by_a_finding_that_should_not_be_is_named():
+    found = [*FOUND, finding(3, "A", "confirmed")]
+    [difference] = scenario.product_differences(EXPECTED, PRODUCTS, found)
+    assert difference.startswith("P1 A: expected held=False findings=[]")
+    assert "got held=True findings=[['image_mismatch', 'confirmed']]" in difference
+
+
+@pytest.mark.parametrize(
+    ("state", "held"),
+    [
+        ("needs_review", True),
+        ("confirmed", True),
+        ("sent_to_partner", True),
+        ("dismissed", False),
+        ("resolved", False),
+        ("superseded", False),
+    ],
+)
+def test_product_is_held_as_long_as_one_of_its_findings_holds_it(state, held):
+    expected = [{**EXPECTED[0], "held": held, "findings": [["image_mismatch", state]]}]
+    assert scenario.product_differences(expected, [product("A")], [finding(1, "A", state)]) == []
 
 
 def test_missing_product_is_a_difference():
     [difference] = scenario.product_differences(EXPECTED, PRODUCTS[1:], FOUND)
-    assert "P1 A" in difference and "got status=None" in difference
+    assert difference == "P1 A: not in products"
 
 
 def test_unexpected_product_is_a_difference():
-    products = [*PRODUCTS, product("C", "accepted")]
+    products = [*PRODUCTS, product("C")]
     assert scenario.product_differences(EXPECTED, products, FOUND) == [
         "P1 C: not expected in products"
     ]
 
 
 def test_same_product_id_of_another_partner_is_another_product():
-    products = [*PRODUCTS, product("A", "held", "P2")]
+    products = [*PRODUCTS, product("A", "P2")]
     found = [*FOUND, finding(3, "A", "needs_review", partner_id="P2")]
     assert scenario.product_differences(EXPECTED, products, found) == [
         "P2 A: not expected in products"
@@ -205,30 +223,20 @@ def test_step_without_mails_expects_none():
     ]
 
 
-def test_finding_held_by_a_reviewer_must_name_them():
-    want = [{"partner_id": "P1", "product_id": "B", "type": "image_mismatch"}]
-    named = [{**finding(1, "B", "sent_to_partner"), "created_at": "t1", "decided_by": "anna"}]
-    cleared = [{**named[0], "decided_by": ""}]
-    assert scenario.holder_differences(want, named) == []
-    assert scenario.holder_differences(want, cleared) == [
-        "P1 B: image_mismatch does not name the reviewer who held it"
-    ]
-    assert scenario.holder_differences(want, []) == scenario.holder_differences(want, cleared)
-
-
 def sent(row_id: int, state: str, updated_at: str = "2026-11-27T07:00:00Z") -> dict:
     return {**finding(row_id, "B", state), "updated_at": updated_at}
 
 
-def test_waiving_and_undoing_keep_the_time_of_sending():
+def test_finding_still_with_the_partner_keeps_the_time_of_sending():
     then = [sent(1, "sent_to_partner")]
-    assert scenario.sending_differences(then, [sent(1, "waived")]) == []
     assert scenario.sending_differences(then, [sent(1, "sent_to_partner")]) == []
 
 
 def test_changed_time_of_sending_is_a_difference():
     then = [sent(1, "sent_to_partner")]
-    [difference] = scenario.sending_differences(then, [sent(1, "waived", "2026-11-27T09:00:00Z")])
+    [difference] = scenario.sending_differences(
+        then, [sent(1, "sent_to_partner", "2026-11-27T09:00:00Z")]
+    )
     assert difference == (
         "P1 B: image_mismatch was sent at 2026-11-27T07:00:00Z, now says 2026-11-27T09:00:00Z"
     )
@@ -236,7 +244,7 @@ def test_changed_time_of_sending_is_a_difference():
 
 def test_findings_that_were_not_or_are_no_longer_with_the_partner_may_change():
     then = [sent(1, "confirmed"), sent(2, "sent_to_partner")]
-    now = [sent(1, "sent_to_partner", "later"), sent(2, "resolved", "later"), sent(3, "waived")]
+    now = [sent(1, "sent_to_partner", "later"), sent(2, "resolved", "later")]
     assert scenario.sending_differences(then, now) == []
 
 
@@ -245,8 +253,8 @@ def test_latest_snapshot_of_a_step_is_read(tmp_path):
     (tmp_path / "20261127T110000Z-3-partner-lists.json").write_text('{"step": "new"}')
     (tmp_path / "20261127T120000Z-2-decisions.json").write_text('{"step": "other"}')
     assert scenario.latest_snapshot(tmp_path, "3-partner-lists") == {"step": "new"}
-    with pytest.raises(SystemExit, match="no snapshot of 5-undo"):
-        scenario.latest_snapshot(tmp_path, "5-undo")
+    with pytest.raises(SystemExit, match="no snapshot of 5-cancel"):
+        scenario.latest_snapshot(tmp_path, "5-cancel")
 
 
 def test_execution_data_is_read_back_from_its_flat_form():
@@ -315,10 +323,8 @@ ROW = {
     "product_id": "A",
     "type": "image_mismatch",
     "found_by": "model",
-    "partner_told": "yes",
-    "correction": "waiting",
-    "product_now": "held",
-    "action": "waive",
+    "status": "dismissed",
+    "action": "cancel",
 }
 
 
@@ -326,21 +332,21 @@ def test_history_rows_must_be_the_expected_ones():
     shown = [{**ROW, "finding_id": "2", "decided_at": "t"}]
     assert scenario.history_differences([ROW], shown) == []
     assert scenario.history_differences([ROW], [{"list": {"total": 0}}]) == [
-        "history: P1 | A | image_mismatch | model | yes | waiting | held | waive not listed"
+        "history: P1 | A | image_mismatch | model | dismissed | cancel not listed"
     ]
     assert scenario.history_differences([], shown) == [
-        "history: P1 | A | image_mismatch | model | yes | waiting | held | waive not expected"
+        "history: P1 | A | image_mismatch | model | dismissed | cancel not expected"
     ]
-    published = [{**shown[0], "product_now": "published", "action": "undo"}]
-    assert len(scenario.history_differences([ROW], published)) == 2
+    back_in_review = [{**shown[0], "status": "confirmed"}]
+    assert len(scenario.history_differences([ROW], back_in_review)) == 2
 
 
 def test_kpi_figures_that_differ_are_named():
     figures = {"current": {"pulls": 2, "sent": 3}, "previous": {"pulls": 9}}
     assert scenario.kpi_differences({"pulls": 2, "sent": 3}, figures) == []
-    assert scenario.kpi_differences({"pulls": 1, "waived": 0}, figures) == [
+    assert scenario.kpi_differences({"pulls": 1, "decisions": 0}, figures) == [
         "KPI pulls: expected 1, got 2",
-        "KPI waived: expected 0, got None",
+        "KPI decisions: expected 0, got None",
     ]
 
 
@@ -360,16 +366,21 @@ def test_snapshot_keeps_the_tables_the_differences_and_the_answer_key(tmp_path, 
 
 
 def test_each_step_sends_the_decisions_its_events_name():
-    made = {"hold": "confirmed", "waive": "waived", "undo": "decision_undone"}
-    earlier = []
-    for path in sorted(Path("data/scenario").glob("*.json")):
+    made = {"confirm": "confirmed", "dismiss": "dismissed", "cancel": "returned_to_review"}
+    named = scenario.REVIEWER_EVENT
+    earlier = Counter()
+    steps = sorted(
+        Path("data/scenario").glob("*.json"), key=lambda path: int(path.stem.split("-")[0])
+    )
+    for path in steps:
         step = json.loads(path.read_text())
-        events = step.get("reviewer_events", [])
-        new = [e for e in events if e not in earlier and e["finding"]]
-        sent = [
-            (d["product_id"], d["type"], made[d["decision"]]) for d in step.get("decisions", [])
-        ]
-        assert [(e["product_id"], e["finding"], e["event"]) for e in new] == sent, path
+        events = Counter(tuple(e[k] for k in named) for e in step.get("reviewer_events", []))
+        new = sorted(e for e in (events - earlier).elements() if e[2])
+        sent = sorted(
+            (d["partner_id"], d["product_id"], d["type"], made[d["decision"]])
+            for d in step.get("decisions", [])
+        )
+        assert new == sent, path
         earlier = events
 
 
@@ -377,3 +388,58 @@ def test_expected_outcomes_of_the_steps_add_up():
     for path in Path("data/scenario").glob("*.json"):
         expected = json.loads(path.read_text())["run"]
         assert expected["pulled"] == sum(expected[outcome] for outcome in scenario.OUTCOMES), path
+
+
+class Tables:
+    """Records how the state tables are dropped, created again and filled."""
+
+    def __init__(self):
+        self.calls = []
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        self.calls.append((method, path, body))
+        if method == "GET":
+            return {"data": [{"id": "old", "name": "findings"}] if len(self.calls) == 1 else []}
+        return {"id": f"new-{body['name']}"} if "name" in (body or {}) else {}
+
+
+def test_restoring_puts_every_row_back_under_its_id_without_what_n8n_adds():
+    n8n = Tables()
+    # The second row is of a snapshot taken when the table still had another column.
+    rows = [
+        {"id": 2, "createdAt": "c", "updatedAt": "u", "state": "b"},
+        {"id": 1, "state": "a", "gone": "x"},
+    ]
+    scenario.restore(n8n, "p1", {**dict.fromkeys(scenario.STATE, []), "findings": rows})
+    assert ("DELETE", "/rest/projects/p1/data-tables/old", None) in n8n.calls
+    inserts = [(path, body["data"]) for method, path, body in n8n.calls if path.endswith("/insert")]
+    assert inserts == [
+        ("/rest/projects/p1/data-tables/new-findings/insert", [{"state": "a"}, {"state": "b"}])
+    ]
+
+
+def test_snapshot_with_a_gap_in_its_ids_cannot_be_restored():
+    tables = {**dict.fromkeys(scenario.STATE, []), "findings": [{"id": 1}, {"id": 3}]}
+    with pytest.raises(SystemExit, match="findings: the snapshot's rows are not numbered"):
+        scenario.restore(Tables(), "p1", tables)
+
+
+def saved(folder: Path, name: str, taken_at: str) -> None:
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text(json.dumps({"taken_at": taken_at, "from": folder.name}))
+
+
+def test_replay_reads_earlier_steps_from_the_run_it_was_restored_from(tmp_path):
+    recorded, played = tmp_path / "recorded", tmp_path / "played"
+    saved(recorded, "20261127T100000Z-3-partner-lists.json", "2026-11-27T10:00:00+00:00")
+    saved(recorded, "20261127T100500Z-6-corrections.json", "2026-11-27T10:05:00+00:00")
+    # A later run that is not the one restored from.
+    saved(recorded, "20261127T120000Z-3-partner-lists.json", "2026-11-27T12:00:00+00:00")
+    saved(played, "20261127T130000Z-3-partner-lists.json", "2026-11-27T13:00:00+00:00")
+    saved(played, "20261127T130100Z-8-kpi.json", "2026-11-27T13:01:00+00:00")
+    start = scenario.latest_snapshot(recorded, "6-corrections")
+    earlier = partial(scenario.recorded_or_played, recorded, played, "6-corrections", start)
+    assert earlier("3-partner-lists")["taken_at"] == "2026-11-27T10:00:00+00:00"
+    assert earlier("8-kpi")["from"] == "played"
+    after_first = partial(scenario.recorded_or_played, recorded, played, "1-first-intake", start)
+    assert after_first("3-partner-lists")["from"] == "played"

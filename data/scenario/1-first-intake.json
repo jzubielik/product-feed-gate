@@ -3,32 +3,52 @@
     {
       "partner_id": "demo-partner-a",
       "product_id": "P-9064",
-      "status": "accepted",
+      "held": false,
       "findings": []
     },
     {
       "partner_id": "demo-partner-b",
       "product_id": "P-1865",
-      "status": "held",
-      "findings": [["category_suspicious", "needs_review"]]
+      "held": true,
+      "findings": [
+        [
+          "category_suspicious",
+          "needs_review"
+        ]
+      ]
     },
     {
       "partner_id": "demo-partner-a",
       "product_id": "P-6646",
-      "status": "held",
-      "findings": [["image_mismatch", "needs_review"]]
+      "held": true,
+      "findings": [
+        [
+          "image_mismatch",
+          "needs_review"
+        ]
+      ]
     },
     {
       "partner_id": "demo-partner-b",
       "product_id": "P-6482",
-      "status": "held",
-      "findings": [["image_mismatch", "needs_review"]]
+      "held": true,
+      "findings": [
+        [
+          "image_mismatch",
+          "needs_review"
+        ]
+      ]
     },
     {
       "partner_id": "demo-partner-a",
       "product_id": "P-575",
-      "status": "held",
-      "findings": [["field_missing:description", "confirmed"]]
+      "held": true,
+      "findings": [
+        [
+          "field_missing:description",
+          "confirmed"
+        ]
+      ]
     }
   ],
   "run": {
