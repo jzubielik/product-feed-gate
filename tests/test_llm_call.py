@@ -104,6 +104,16 @@ def test_failed_call_keeps_the_error(answer):
     assert call["error"] == answer.get("error", "no answer")
 
 
+def test_every_task_has_its_own_way_through_the_workflow():
+    from n8n_code import WORKFLOWS
+
+    workflow = json.loads((WORKFLOWS / "llm-call.json").read_text())
+    switch = next(n for n in workflow["nodes"] if n["name"] == "Task")
+    tasks = [rule["outputKey"] for rule in switch["parameters"]["rules"]["values"]]
+    ways = [out[0]["node"] for out in workflow["connections"]["Task"]["main"]]
+    assert [way.lower().replace(" ", "_") for way in ways] == tasks
+
+
 def test_model_settings():
     from n8n_code import WORKFLOWS
 
