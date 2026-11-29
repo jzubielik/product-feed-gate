@@ -253,6 +253,35 @@ def html(
 
 
 SHOWN = ([finding(1, "sent_to_partner")], SENT)
+
+
+def with_language(code: str) -> dict:
+    row = product()
+    row["content"] = json.dumps({**json.loads(row["content"]), "language": code})
+    return row
+
+
+def test_row_shows_the_language_the_feed_gives():
+    page_html = html(*SHOWN, products=[with_language("en")])
+    badge = '<span class="lang" title="Language of the description, as the feed says">EN</span>'
+    assert f"<small>A · P1 · {badge}</small>" in page_html
+
+
+def test_row_of_a_description_in_another_language_says_both():
+    wrong = finding(
+        1, "sent_to_partner", type="language_mismatch", details='{"declared":"it","detected":"de"}'
+    )
+    sent = [{**e, "finding": "language_mismatch"} for e in SENT]
+    page_html = html([wrong], sent, products=[with_language("it")])
+    wrong_badge = '<span class="lang wrong" title="The feed and the description are in different'
+    assert wrong_badge in page_html
+    assert ">Feed says IT, text is DE</span></small>" in page_html
+
+
+def test_row_of_a_product_saved_without_a_language_has_no_badge():
+    assert "<small>A · P1</small>" in html(*SHOWN)
+
+
 TO_CANCEL = ([finding(1, "dismissed")], [event("10", "dismissed")])
 
 

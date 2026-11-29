@@ -549,3 +549,30 @@ def test_findings_to_send_are_paged_with_the_partners_whole_count():
 
 def test_page_links_to_the_numbers():
     assert '<a href="/webhook/kpi">The checks in numbers</a>' in page([{"json": {}}])
+
+
+WRONG_LANGUAGE = with_text(
+    finding("A", "language_mismatch", "needs_review", details='{"declared":"it","detected":"de"}')
+)
+
+
+def test_product_shows_the_language_the_feed_gives():
+    product = card("A", suspicion())
+    product["json"]["content"]["language"] = "de"
+    html = page([product])
+    assert (
+        '<p class="who">P1 · A · Brand · <span class="lang" title="Language of the description,'
+        ' as the feed says">DE</span></p>' in html
+    )
+
+
+def test_product_whose_description_is_in_another_language_says_both():
+    product = card("A", WRONG_LANGUAGE)
+    product["json"]["content"]["language"] = "it"
+    html = page([product])
+    assert '<span class="lang wrong" title="The feed and the description are in different' in html
+    assert ">Feed says IT, text is DE</span></p>" in html
+
+
+def test_product_saved_without_a_language_has_no_badge():
+    assert 'class="lang' not in page([card("A", suspicion())]).split("</style>")[1]

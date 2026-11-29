@@ -70,6 +70,7 @@ def test_complete_product_passes_with_content_siblings_and_image():
         "brand": "B",
         "category": "Apparel > Shorts > Chino Shorts",
         "image_url": "http://feed-mock/media/x.jpg",
+        "language": "en",
     }
     assert item["binary"] == JPEG
 
