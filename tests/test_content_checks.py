@@ -42,6 +42,7 @@ def record(binary: dict | None = JPEG, **changes) -> dict:
         "category": "Apparel > Shorts > Chino Shorts",
         "image_url": "http://feed-mock/media/x.jpg",
         "content_hash": "h",
+        "language": "en",
         "articles": [article()],
     }
     item = {"json": {**product, **changes}}
@@ -138,7 +139,13 @@ def checked(**changes) -> dict:
 
 PRODUCT = checked()["json"]
 DESCRIPTION = {"kind": "chino shorts", "colour": "grey", "description": "A pair of grey shorts."}
-IMAGE_OK = {"image_verdict": "match", "mismatch_type": None, "confidence": 0.9, "reason": "Fits."}
+IMAGE_OK = {
+    "image_verdict": "match",
+    "mismatch_type": None,
+    "confidence": 0.9,
+    "reason": "Fits.",
+    "text_language": "en",
+}
 CATEGORY_OK = {
     "product_kind": "shorts",
     "parent_kind": "shorts",
@@ -231,6 +238,23 @@ def verdicts(image: dict | None = None, category: dict | None = None) -> dict:
         call("category_check", **(category or {})),
     ]
     return run_node("Apply verdicts", existing(), items)[0]["json"]
+
+
+def test_description_in_the_language_of_the_feed_raises_nothing():
+    product = verdicts()
+    assert (product["findings"], product["status"]) == ([], "accepted")
+
+
+def test_description_in_another_language_goes_to_review():
+    product = verdicts(image={"result": {**IMAGE_OK, "text_language": "it"}})
+    assert kinds(product) == [("language_mismatch", "needs_review")]
+    assert json.loads(product["findings"][0]["details"]) == {"declared": "en", "detected": "it"}
+    assert product["status"] == "held"
+
+
+def test_comparison_without_an_answer_says_nothing_of_the_language():
+    product = verdicts(image={"status": "invalid_response", "result": None, "answer": {}})
+    assert kinds(product) == [("model_invalid_response", "needs_review")]
 
 
 def test_failed_description_goes_to_review():

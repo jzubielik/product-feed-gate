@@ -7,7 +7,13 @@ from n8n_code import EXECUTION_ID, run_node
 run_node = partial(run_node, "llm-call")
 
 PRODUCT = {"partner_id": "P1", "product_id": "X", "content_hash": "h"}
-IMAGE_OK = {"image_verdict": "match", "mismatch_type": None, "confidence": 0.9, "reason": "Fits."}
+IMAGE_OK = {
+    "image_verdict": "match",
+    "mismatch_type": None,
+    "confidence": 0.9,
+    "reason": "Fits.",
+    "text_language": "de",
+}
 CATEGORY_OK = {
     "product_kind": "shorts",
     "parent_kind": "shorts",
@@ -44,6 +50,10 @@ def test_valid_answer_is_ok_and_names_its_execution():
         {**IMAGE_OK, "mismatch_type": "different_color"},
         {**IMAGE_OK, "confidence": 2},
         {k: v for k, v in IMAGE_OK.items() if k != "reason"},
+        {k: v for k, v in IMAGE_OK.items() if k != "text_language"},
+        {**IMAGE_OK, "text_language": "German"},
+        {**IMAGE_OK, "text_language": "DE"},
+        {**IMAGE_OK, "text_language": "mixed"},
     ],
 )
 def test_image_answer_outside_the_schema_is_invalid(answer):

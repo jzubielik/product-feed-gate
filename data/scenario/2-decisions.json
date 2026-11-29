@@ -11,6 +11,12 @@
       "product_id": "P-6482",
       "type": "image_mismatch",
       "decision": "confirm"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6616",
+      "type": "language_mismatch",
+      "decision": "confirm"
     }
   ],
   "products": [
@@ -63,6 +69,17 @@
           "confirmed"
         ]
       ]
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6616",
+      "held": true,
+      "findings": [
+        [
+          "language_mismatch",
+          "confirmed"
+        ]
+      ]
     }
   ],
   "reviewer_events": [
@@ -77,13 +94,19 @@
       "product_id": "P-6482",
       "finding": "image_mismatch",
       "event": "confirmed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6616",
+      "finding": "language_mismatch",
+      "event": "confirmed"
     }
   ],
   "run": {
-    "pulled": 5,
+    "pulled": 6,
     "unchanged": 0,
     "held_by_rules": 1,
-    "held_by_model": 3,
+    "held_by_model": 4,
     "accepted": 1,
     "check_failed": 0
   }

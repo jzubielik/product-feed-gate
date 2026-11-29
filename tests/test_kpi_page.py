@@ -312,6 +312,49 @@ def test_each_check_and_version_has_its_cost_and_its_suspicions():
     assert (image["suspicions_decided"], image["dismissed_share"]) == (2, 0)
 
 
+LANGUAGE_CALLS = [
+    call("1", "image_text_match", "3", 0.002, DAY + "08:00:00Z"),
+    call("2", "image_text_match", "3", 0.002, DAY + "08:00:00Z"),
+]
+LANGUAGE_FINDINGS = [
+    finding("1", "image_mismatch", "confirmed", DAY + "08:00:00Z", DAY + "10:00:00Z"),
+    finding("2", "language_mismatch", "dismissed", DAY + "08:00:00Z", DAY + "10:00:00Z"),
+]
+LANGUAGE_EVENTS = [
+    event(DAY + "10:00:00Z", "confirmed", "1", "image_mismatch"),
+    event(DAY + "10:00:00Z", "dismissed", "2", "language_mismatch"),
+]
+
+
+def language_numbers(calls: list = LANGUAGE_CALLS) -> dict:
+    return numbers(findings=LANGUAGE_FINDINGS, events=LANGUAGE_EVENTS, runs=[], calls=calls)
+
+
+def test_language_is_a_check_of_its_own_in_the_call_that_compares_the_image():
+    image, language = language_numbers()["versions"]
+    assert (image["task"], image["calls"]) == ("image_text_match", 2)
+    assert (image["suspicions_decided"], image["suspicions_dismissed"]) == (1, 0)
+    assert (language["task"], language["prompt_version"]) == ("text_language", "3")
+    assert (language["suspicions_decided"], language["suspicions_dismissed"]) == (1, 1)
+    # Its calls and their cost are those of the image comparison, not counted twice.
+    assert (language["calls"], language["failed_calls"], language["cost_per_1000_usd"]) == (
+        None,
+        None,
+        None,
+    )
+
+
+def test_language_is_not_a_check_before_the_version_that_asked_for_it():
+    calls = [call("1", "image_text_match", "2", 0.002, DAY + "08:00:00Z")]
+    assert [v["task"] for v in language_numbers(calls)["versions"]] == ["image_text_match"]
+
+
+def test_page_says_the_language_shares_the_call_of_the_image():
+    html = run_node("Build page", {}, [{"json": language_numbers()}])[0]["json"]["html"]
+    shared = '<td class="shared" colspan="2">Shared with Image against text</td>'
+    assert f"<td>Description language</td><td>3</td><td>1</td><td>100%</td>{shared}" in html
+
+
 def test_days_and_months_are_figures_of_their_own_span():
     result = numbers()
     assert [d["checked"] for d in result["days"]] == [0, 0, 0, 0, 0, 10, 2]

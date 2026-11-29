@@ -89,6 +89,20 @@ def described(type_: str, details, source: str = "model") -> dict:
             "Replace the image",
         ),
         (
+            "language_mismatch",
+            {"declared": "de", "detected": "it"},
+            "model",
+            "The feed says the description is in German, but it is written in Italian.",
+            "Send the description in German, or correct the language in the feed.",
+        ),
+        (
+            "language_mismatch",
+            {"declared": "de", "detected": "sv"},
+            "model",
+            "but it is written in sv.",
+            "in German",
+        ),
+        (
             "model_unavailable",
             [{"task": "image_text_match"}],
             "model",

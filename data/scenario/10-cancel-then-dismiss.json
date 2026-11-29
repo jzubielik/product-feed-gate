@@ -73,6 +73,17 @@
           "resolved"
         ]
       ]
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6616",
+      "held": true,
+      "findings": [
+        [
+          "language_mismatch",
+          "sent_to_partner"
+        ]
+      ]
     }
   ],
   "reviewer_events": [
@@ -86,6 +97,12 @@
       "partner_id": "demo-partner-b",
       "product_id": "P-6482",
       "finding": "image_mismatch",
+      "event": "confirmed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6616",
+      "finding": "language_mismatch",
       "event": "confirmed"
     },
     {
@@ -148,18 +165,18 @@
   },
   "kpi": {
     "pulls": 2,
-    "checked": 8,
+    "checked": 9,
     "unchanged": 0,
     "accepted": 3,
-    "held_by_model": 4,
+    "held_by_model": 5,
     "held_by_rules": 1,
-    "by_model": 7,
+    "by_model": 8,
     "check_failed": 0,
-    "sent": 3,
+    "sent": 4,
     "corrections": 2,
     "still_wrong": 1,
-    "decisions": 5,
-    "suspicions_decided": 3,
+    "decisions": 6,
+    "suspicions_decided": 4,
     "suspicions_dismissed": 1
   },
   "history": [
@@ -185,6 +202,14 @@
       "type": "field_missing:description",
       "found_by": "rule",
       "status": "fixed",
+      "action": ""
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6616",
+      "type": "language_mismatch",
+      "found_by": "model",
+      "status": "sent",
       "action": ""
     }
   ]

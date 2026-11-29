@@ -62,6 +62,17 @@ def test_missing_description_and_wrong_ean(tmp_path, products):
     assert not ean.is_valid(found["P-3"].findtext("articles/article/ean"))
 
 
+def test_wrong_language_is_declared_and_the_text_kept(tmp_path, products):
+    out = tmp_path / "out"
+    generate.generate([sets.Entry(1, "en", "language_wrong", "it")], products, out)
+    product = products_by_id(out)["P-1"]
+    key = json.loads((out / "answer_key.json").read_text())[0]
+
+    assert [product.find(f).get(feed.XML_LANG) for f in ("name", "description")] == ["it", "it"]
+    assert product.findtext("description") == "Linen shorts."
+    assert key["expected_finding"] == "language_mismatch"
+
+
 def test_answer_key_records_truth(tmp_path, products):
     out = tmp_path / "out"
     generate.generate(ENTRIES, products, out)

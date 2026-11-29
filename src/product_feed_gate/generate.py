@@ -27,6 +27,7 @@ EXPECTED = {
     "color_change": "image_mismatch:different_color",
     "description_missing": "field_missing:description",
     "ean_invalid": "ean_invalid",
+    "language_wrong": "language_mismatch",
 }
 
 
@@ -70,6 +71,7 @@ def generate(
         rng = random.Random(f"{SEED}:{entry.row}")
         name, description, category = original.title, original.description, original.category
         image_row = entry.row
+        language = entry.lang
         if entry.defect == "wrong_category":
             category = entry.value
         elif entry.defect == "image_swap":
@@ -79,6 +81,8 @@ def generate(
             name, description = replace_word(name, old, new), replace_word(description, old, new)
         elif entry.defect == "description_missing":
             description = ""
+        elif entry.defect == "language_wrong":
+            language = entry.value
         elif entry.defect not in EXPECTED:
             raise ValueError(f"row {entry.row}: unknown defect {entry.defect!r}")
 
@@ -89,7 +93,7 @@ def generate(
                 id=product_id,
                 partner=partner.id,
                 changed=CORRECTED if entry.row in changed_rows else CREATED,
-                language=entry.lang,
+                language=language,
                 name=name,
                 description=description or None,
                 brand=original.brand or None,

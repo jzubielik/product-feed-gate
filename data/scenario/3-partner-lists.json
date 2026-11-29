@@ -52,6 +52,17 @@
           "sent_to_partner"
         ]
       ]
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6616",
+      "held": true,
+      "findings": [
+        [
+          "language_mismatch",
+          "sent_to_partner"
+        ]
+      ]
     }
   ],
   "reviewer_events": [
@@ -66,6 +77,12 @@
       "product_id": "P-6482",
       "finding": "image_mismatch",
       "event": "confirmed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-6616",
+      "finding": "language_mismatch",
+      "event": "confirmed"
     }
   ],
   "mails": [
@@ -76,15 +93,15 @@
     },
     {
       "to": "catalogue@partner-b.example",
-      "subject": "1 product needs corrections",
+      "subject": "2 products need corrections",
       "attachments": 1
     }
   ],
   "run": {
-    "pulled": 5,
+    "pulled": 6,
     "unchanged": 0,
     "held_by_rules": 1,
-    "held_by_model": 3,
+    "held_by_model": 4,
     "accepted": 1,
     "check_failed": 0
   }
