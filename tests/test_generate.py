@@ -62,6 +62,40 @@ def test_missing_description_and_wrong_ean(tmp_path, products):
     assert not ean.is_valid(found["P-3"].findtext("articles/article/ean"))
 
 
+def attributes(product: etree._Element) -> dict:
+    return {a.get("key"): a.text for a in product.iterfind("attributes/attribute")}
+
+
+def test_every_product_names_a_manufacturer_in_the_eu_and_keeps_its_text(tmp_path, products):
+    out = tmp_path / "out"
+    generate.generate([sets.Entry(1, "de", "", "")], products, out)
+    product = products_by_id(out)["P-1"]
+    assert attributes(product) == generate.IN_THE_EU
+    assert ", Germany" in attributes(product)["manufacturer_address"]
+    assert product.findtext("description") == "Linen shorts."
+    assert feed.validation_errors((out / "catalog.xml").read_bytes()) == []
+
+
+def test_missing_safety_information_names_a_manufacturer_outside_the_eu_alone(tmp_path, products):
+    out = tmp_path / "out"
+    generate.generate([sets.Entry(1, "en", "safety_info_missing", "")], products, out)
+    key = json.loads((out / "answer_key.json").read_text())[0]
+    assert attributes(products_by_id(out)["P-1"]) == generate.OUTSIDE_THE_EU
+    assert ", China" in generate.OUTSIDE_THE_EU["manufacturer_address"]
+    assert key["expected_finding"] == "safety_info_missing"
+
+
+def test_doubtful_safety_information_gives_a_placeholder_for_the_manufacturer(tmp_path, products):
+    out = tmp_path / "out"
+    generate.generate([sets.Entry(1, "en", "safety_info_doubtful", "")], products, out)
+    key = json.loads((out / "answer_key.json").read_text())[0]
+    assert attributes(products_by_id(out)["P-1"]) == {
+        **generate.IN_THE_EU,
+        "manufacturer_name": "see packaging",
+    }
+    assert key["expected_finding"] == "safety_info_doubtful"
+
+
 def test_wrong_language_is_declared_and_the_text_kept(tmp_path, products):
     out = tmp_path / "out"
     generate.generate([sets.Entry(1, "en", "language_wrong", "it")], products, out)

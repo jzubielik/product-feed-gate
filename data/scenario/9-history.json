@@ -64,6 +64,28 @@
           "sent_to_partner"
         ]
       ]
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-9164",
+      "held": true,
+      "findings": [
+        [
+          "safety_info_missing",
+          "sent_to_partner"
+        ]
+      ]
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-712",
+      "held": true,
+      "findings": [
+        [
+          "safety_info_doubtful",
+          "sent_to_partner"
+        ]
+      ]
     }
   ],
   "reviewer_events": [
@@ -83,6 +105,12 @@
       "partner_id": "demo-partner-b",
       "product_id": "P-6616",
       "finding": "language_mismatch",
+      "event": "confirmed"
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-712",
+      "finding": "safety_info_doubtful",
       "event": "confirmed"
     },
     {
@@ -140,6 +168,22 @@
       "partner_id": "demo-partner-b",
       "product_id": "P-6616",
       "type": "language_mismatch",
+      "found_by": "model",
+      "status": "sent",
+      "action": ""
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-9164",
+      "type": "safety_info_missing",
+      "found_by": "rule",
+      "status": "sent",
+      "action": ""
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-712",
+      "type": "safety_info_doubtful",
       "found_by": "model",
       "status": "sent",
       "action": ""

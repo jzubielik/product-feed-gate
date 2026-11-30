@@ -31,8 +31,26 @@ def article(**changes) -> dict:
     }
 
 
+IN_THE_EU = {
+    "manufacturer_name": "Demo Apparel GmbH",
+    "manufacturer_address": "Beispielstraße 1, 10115 Berlin, Germany",
+    "manufacturer_contact": "safety@demo-apparel.example",
+}
+OUTSIDE_THE_EU = {
+    "manufacturer_name": "Harbour Light Trading Co., Ltd.",
+    "manufacturer_address": "88 Harbour Road, Ningbo 315000, China",
+    "manufacturer_contact": "www.harbour-light.example",
+}
+RESPONSIBLE_IN_THE_EU = {
+    "responsible_name": "Nordlicht Handel GmbH",
+    "responsible_address": "Hafenweg 3, 20457 Hamburg, Germany",
+    "responsible_contact": "eu@nordlicht-handel.example",
+}
+
+
 def record(binary: dict | None = JPEG, **changes) -> dict:
     product = {
+        "attributes": IN_THE_EU,
         "partner_id": "P1",
         "product_id": "X",
         "run_id": "r1",
@@ -102,6 +120,64 @@ def test_rule_findings(item, expected):
     assert found(result) == expected
     assert result["json"]["status"] == ("held" if expected else "accepted")
     assert "error" not in result["json"]
+
+
+RESPONSIBLE = "responsible_name,responsible_address,responsible_contact"
+
+
+@pytest.mark.parametrize(
+    ("attributes", "missing"),
+    [
+        (IN_THE_EU, None),
+        ({**OUTSIDE_THE_EU, **RESPONSIBLE_IN_THE_EU}, None),
+        (OUTSIDE_THE_EU, RESPONSIBLE),
+        ({**IN_THE_EU, "manufacturer_contact": " "}, "manufacturer_contact"),
+        ({}, f"manufacturer_name,manufacturer_address,manufacturer_contact,{RESPONSIBLE}"),
+        # An address without a country does not show the manufacturer is in the EU.
+        ({**IN_THE_EU, "manufacturer_address": "Via Roma 21, 22100 Como"}, RESPONSIBLE),
+        # The country named in another of the EU's languages.
+        (
+            {
+                **IN_THE_EU,
+                "manufacturer_address": "Voorbeeldstraat 1, 1234AB Voorbeeld, Niederlande",
+            },
+            None,
+        ),
+        (
+            {
+                **OUTSIDE_THE_EU,
+                **RESPONSIBLE_IN_THE_EU,
+                "responsible_address": "Calle Ejemplo, 10, 50000 Ejemplo (ZARAGOZA – España)",
+            },
+            None,
+        ),
+        # A responsible person outside the EU is not one.
+        (
+            {
+                **OUTSIDE_THE_EU,
+                **RESPONSIBLE_IN_THE_EU,
+                "responsible_address": "Bahnhofstrasse 1, 8001 Zürich, Schweiz",
+            },
+            "responsible_country",
+        ),
+        # A responsible person in the EU needs every detail too.
+        (
+            {**OUTSIDE_THE_EU, **RESPONSIBLE_IN_THE_EU, "responsible_contact": ""},
+            "responsible_contact",
+        ),
+        # A contact that is neither an e-mail address nor a website is no electronic address.
+        ({**IN_THE_EU, "manufacturer_contact": "+49 30 1234567"}, "manufacturer_contact"),
+        ({**IN_THE_EU, "manufacturer_contact": "see packaging"}, "manufacturer_contact"),
+        ({**IN_THE_EU, "manufacturer_contact": "+49 30 1234567 safety@demo-apparel.example"}, None),
+        ({**IN_THE_EU, "manufacturer_contact": "https://www.demo-apparel.example"}, None),
+        ({**IN_THE_EU, "manufacturer_contact": "www.harbour-light.example"}, None),
+    ],
+)
+def test_offer_must_name_the_manufacturer_and_a_responsible_person_in_the_eu(attributes, missing):
+    result = apply_rules(record(attributes=attributes))
+    expected = [("safety_info_missing", missing)] if missing else []
+    assert found(result) == expected
+    assert result["json"]["status"] == ("held" if missing else "accepted")
 
 
 def saved_version(item: dict) -> tuple:
@@ -244,6 +320,39 @@ def verdicts(image: dict | None = None, category: dict | None = None) -> dict:
 def test_description_in_the_language_of_the_feed_raises_nothing():
     product = verdicts()
     assert (product["findings"], product["status"]) == ([], "accepted")
+
+
+def safety_checked(*checks: tuple) -> dict:
+    result = {"checks": [{"field": f, "reason": ".", "ok": ok} for f, ok in checks]}
+    items = [
+        call("image_text_match"),
+        {
+            "json": {
+                "task": "safety_info_check",
+                "product": PRODUCT,
+                "status": "ok",
+                "result": result,
+            }
+        },
+    ]
+    return run_node("Apply verdicts", existing(), items)[0]["json"]
+
+
+def test_safety_information_that_looks_right_raises_nothing():
+    product = safety_checked(("manufacturer_name", True), ("manufacturer_address", True))
+    assert (product["findings"], product["status"]) == ([], "accepted")
+
+
+def test_safety_information_that_looks_wrong_goes_to_review_with_its_values():
+    product = safety_checked(("manufacturer_name", False), ("manufacturer_address", False))
+    assert kinds(product) == [("safety_info_doubtful", "needs_review")]
+    assert json.loads(product["findings"][0]["details"]) == {
+        "fields": [
+            {"field": "manufacturer_name", "value": IN_THE_EU["manufacturer_name"]},
+            {"field": "manufacturer_address", "value": IN_THE_EU["manufacturer_address"]},
+        ]
+    }
+    assert product["status"] == "held"
 
 
 def test_description_in_another_language_goes_to_review():

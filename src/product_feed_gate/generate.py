@@ -28,6 +28,25 @@ EXPECTED = {
     "description_missing": "field_missing:description",
     "ean_invalid": "ean_invalid",
     "language_wrong": "language_mismatch",
+    "safety_info_missing": "safety_info_missing",
+    "safety_info_doubtful": "safety_info_doubtful",
+}
+
+# Product safety information (GPSR, Regulation (EU) 2023/988, Article 19) as feed attributes. The
+# companies and addresses are made up.
+IN_THE_EU = {
+    "manufacturer_name": "Demo Apparel GmbH",
+    "manufacturer_address": "Beispielstraße 1, 10115 Berlin, Germany",
+    "manufacturer_contact": "safety@demo-apparel.example",
+}
+OUTSIDE_THE_EU = {
+    "manufacturer_name": "Harbour Light Trading Co., Ltd.",
+    "manufacturer_address": "88 Harbour Road, Ningbo 315000, China",
+    "manufacturer_contact": "www.harbour-light.example",
+}
+SAFETY_INFO = {
+    "safety_info_missing": OUTSIDE_THE_EU,
+    "safety_info_doubtful": {**IN_THE_EU, "manufacturer_name": "see packaging"},
 }
 
 
@@ -100,6 +119,7 @@ def generate(
                 category=category,
                 images=[f"{media_base}/{image_name}"],
                 articles=[_article(product_id, rng, entry.defect == "ean_invalid")],
+                attributes=SAFETY_INFO.get(entry.defect, IN_THE_EU),
             )
         )
         answers.append(

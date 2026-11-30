@@ -122,6 +122,30 @@
               },
               "renameOutput": true,
               "outputKey": "category_suggestion"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "safety_info_check",
+                    "leftValue": "={{ $json.task }}",
+                    "rightValue": "safety_info_check",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "safety_info_check"
             }
           ]
         },
@@ -183,7 +207,7 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "promptType": "define",
-        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes, image: $json.image }) }}",
+        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: Object.fromEntries(Object.entries($json.product.attributes ?? {}).filter(([key]) => !/^(manufacturer|responsible)_/.test(key))), image: $json.image }) }}",
         "hasOutputParser": true,
         "messages": {
           "messageValues": [
@@ -220,7 +244,7 @@
       ],
       "onError": "continueErrorOutput",
       "parameters": {
-        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes, category: $json.product.category, siblings: $json.siblings, image_kind: $json.image_kind }) }}",
+        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: Object.fromEntries(Object.entries($json.product.attributes ?? {}).filter(([key]) => !/^(manufacturer|responsible)_/.test(key))), category: $json.product.category, siblings: $json.siblings, image_kind: $json.image_kind }) }}",
         "schemaType": "manual",
         "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"product_kind\": {\n      \"type\": \"string\"\n    },\n    \"parent_kind\": {\n      \"type\": \"string\"\n    },\n    \"naming_sibling\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\"\n    },\n    \"category_verdict\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"ok\",\n        \"suspicious\",\n        \"insufficient_data\"\n      ]\n    },\n    \"confidence\": {\n      \"type\": \"number\"\n    }\n  },\n  \"required\": [\n    \"product_kind\",\n    \"parent_kind\",\n    \"naming_sibling\",\n    \"reason\",\n    \"category_verdict\",\n    \"confidence\"\n  ]\n}",
         "options": {
@@ -239,7 +263,7 @@
       ],
       "onError": "continueErrorOutput",
       "parameters": {
-        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: $json.product.attributes  }) }}",
+        "text": "={{ JSON.stringify({ name: $json.product.name, description: $json.product.description, brand: $json.product.brand, attributes: Object.fromEntries(Object.entries($json.product.attributes ?? {}).filter(([key]) => !/^(manufacturer|responsible)_/.test(key)))  }) }}",
         "schemaType": "manual",
         "inputSchema": "={{ JSON.stringify({ type: 'object', properties: { suggested_category: { type: 'string', enum: $json.categories }, reason: { type: 'string' } }, required: ['suggested_category', 'reason'] }) }}",
         "options": {
@@ -284,7 +308,45 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const request = $('When called by another workflow').item.json;\nconst answer = $json;\nconst oneOf = (value, allowed) => allowed.includes(value);\nconst scored = (r) =>\n  typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 && typeof r.reason === 'string';\n\nconst filled = (value) => typeof value === 'string' && value.trim() !== '';\n\nconst VALID = {\n  image_description: (r) => filled(r.kind) && filled(r.colour) && filled(r.description),\n  image_text_match: (r) =>\n    oneOf(r.image_verdict, ['match', 'mismatch']) &&\n    (r.image_verdict === 'mismatch'\n      ? oneOf(r.mismatch_type, ['different_product', 'different_color'])\n      : r.mismatch_type === null) &&\n    scored(r) &&\n    /^[a-z]{2}$/.test(r.text_language ?? ''),\n  category_check: (r) =>\n    oneOf(r.category_verdict, ['ok', 'suspicious', 'insufficient_data']) &&\n    (r.naming_sibling === null || oneOf(r.naming_sibling, request.siblings ?? [])) &&\n    scored(r),\n  category_suggestion: (r) =>\n    oneOf(r.suggested_category, request.categories ?? []) && typeof r.reason === 'string',\n};\n// The message the output parser gives when the model's answer is not the JSON asked for.\nconst UNPARSED = \"Model output doesn't fit required format\";\n\n// Raised manually with every change of a prompt or schema in this workflow.\nconst PROMPT_VERSION = '3';\nconst call = {\n  task: request.task,\n  product: request.product,\n  run_id: request.run_id,\n  prompt_version: PROMPT_VERSION,\n  execution_id: $execution.id,\n};\nconst result = answer.output;\nif (result && typeof result === 'object' && VALID[request.task](result)) {\n  return { json: { ...call, status: 'ok', result } };\n}\nif (result !== undefined || answer.error === UNPARSED) {\n  return { json: { ...call, status: 'invalid_response', result: null, answer: result ?? answer.error } };\n}\nreturn { json: { ...call, status: 'failed', result: null, error: String(answer.error ?? 'no answer') } };"
+        "jsCode": "const request = $('When called by another workflow').item.json;\nconst answer = $json;\nconst oneOf = (value, allowed) => allowed.includes(value);\nconst scored = (r) =>\n  typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 && typeof r.reason === 'string';\n\nconst filled = (value) => typeof value === 'string' && value.trim() !== '';\n\nconst VALID = {\n  image_description: (r) => filled(r.kind) && filled(r.colour) && filled(r.description),\n  image_text_match: (r) =>\n    oneOf(r.image_verdict, ['match', 'mismatch']) &&\n    (r.image_verdict === 'mismatch'\n      ? oneOf(r.mismatch_type, ['different_product', 'different_color'])\n      : r.mismatch_type === null) &&\n    scored(r) &&\n    /^[a-z]{2}$/.test(r.text_language ?? ''),\n  category_check: (r) =>\n    oneOf(r.category_verdict, ['ok', 'suspicious', 'insufficient_data']) &&\n    (r.naming_sibling === null || oneOf(r.naming_sibling, request.siblings ?? [])) &&\n    scored(r),\n  category_suggestion: (r) =>\n    oneOf(r.suggested_category, request.categories ?? []) && typeof r.reason === 'string',\n  // One check for each field the model got, and no other.\n  safety_info_check: (r) => {\n    const asked = Object.keys(request.fields ?? {});\n    const checks = Array.isArray(r.checks) ? r.checks : [];\n    const answered = checks.map((c) => c.field);\n    return (\n      checks.length === asked.length &&\n      asked.every((f) => answered.filter((a) => a === f).length === 1) &&\n      checks.every((c) => typeof c.ok === 'boolean' && typeof c.reason === 'string')\n    );\n  },\n};\n// The message the output parser gives when the model's answer is not the JSON asked for.\nconst UNPARSED = \"Model output doesn't fit required format\";\n\n// Raised manually with every change of a prompt or schema in this workflow.\nconst PROMPT_VERSION = '4';\nconst call = {\n  task: request.task,\n  product: request.product,\n  run_id: request.run_id,\n  prompt_version: PROMPT_VERSION,\n  execution_id: $execution.id,\n};\nconst result = answer.output;\nif (result && typeof result === 'object' && VALID[request.task](result)) {\n  return { json: { ...call, status: 'ok', result } };\n}\nif (result !== undefined || answer.error === UNPARSED) {\n  return { json: { ...call, status: 'invalid_response', result: null, answer: result ?? answer.error } };\n}\nreturn { json: { ...call, status: 'failed', result: null, error: String(answer.error ?? 'no answer') } };"
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000010",
+      "name": "Safety info check",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        660,
+        800
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify($json.fields) }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You check the product safety information an online shop's partner entered for a product: the names and postal addresses of its manufacturer and of the person responsible for it in the EU. You get only the fields that are filled.\nname_ok: true if the value names a company, a trade name or a trade mark; false if it is a placeholder or says the information is elsewhere (for example \"n/a\", \"-\", \"unknown\", \"see packaging\", \"siehe Verpackung\").\naddress_ok: true if the value is a postal address a letter can be sent to: a street or place with a number or a post office box, a postcode where the country uses one, and a town; false if any of them is missing. Extra text, repetitions or a phone number in the value do not make it false.\nAnswer for each field you got, with a reason of one sentence."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000011",
+      "name": "Check answer",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        820,
+        960
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"checks\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"field\": {\n            \"type\": \"string\"\n          },\n          \"reason\": {\n            \"type\": \"string\"\n          },\n          \"ok\": {\n            \"type\": \"boolean\"\n          }\n        },\n        \"required\": [\n          \"field\",\n          \"reason\",\n          \"ok\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"checks\"\n  ]\n}"
       }
     }
   ],
@@ -329,6 +391,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Safety info check",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -352,6 +421,11 @@
           },
           {
             "node": "Category suggestion",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Safety info check",
             "type": "ai_languageModel",
             "index": 0
           }
@@ -447,6 +521,35 @@
           {
             "node": "Result",
             "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety info check": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check answer": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Safety info check",
+            "type": "ai_outputParser",
             "index": 0
           }
         ]

@@ -60,13 +60,35 @@
           "needs_review"
         ]
       ]
+    },
+    {
+      "partner_id": "demo-partner-a",
+      "product_id": "P-9164",
+      "held": true,
+      "findings": [
+        [
+          "safety_info_missing",
+          "confirmed"
+        ]
+      ]
+    },
+    {
+      "partner_id": "demo-partner-b",
+      "product_id": "P-712",
+      "held": true,
+      "findings": [
+        [
+          "safety_info_doubtful",
+          "needs_review"
+        ]
+      ]
     }
   ],
   "run": {
-    "pulled": 6,
+    "pulled": 8,
     "unchanged": 0,
-    "held_by_rules": 1,
-    "held_by_model": 4,
+    "held_by_rules": 2,
+    "held_by_model": 5,
     "accepted": 1,
     "check_failed": 0
   }

@@ -5,3 +5,5 @@ row,lang,defect,value
 6482,it,color_change,Rosso>Blu
 575,en,description_missing,
 6616,de,language_wrong,it
+9164,en,safety_info_missing,
+712,en,safety_info_doubtful,

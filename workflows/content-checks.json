@@ -172,7 +172,7 @@
         100
       ],
       "parameters": {
-        "jsCode": "const settings = $('Settings').first().json;\nconst tree = $('Read categories')\n  .all()\n  .map((row) => row.json.path)\n  .filter(Boolean);\nconst imageTypes = ['image/jpeg', 'image/png'];\nconst now = new Date().toISOString();\n\nconst parentOf = (path) => (path.includes(' > ') ? path.slice(0, path.lastIndexOf(' > ')) : '');\nconst lastPart = (path) => path.split(' > ').pop();\nconst eanValid = (code) => {\n  if (!/^\\d{13}$/.test(code)) return false;\n  const total = [...code.slice(0, 12)].reduce((sum, d, i) => sum + Number(d) * (i % 2 ? 3 : 1), 0);\n  return (10 - (total % 10)) % 10 === Number(code[12]);\n};\nconst priceValid = (a) =>\n  Number.isFinite(a.price) && a.price > 0 && (a.regular_price === null || a.regular_price >= a.price);\n\nreturn $input.all().map((item) => {\n  // A failed image download leaves its error on the record it was merged with.\n  const { error, ...p } = item.json;\n  const image = item.binary?.image;\n  const failures = [];\n  for (const field of settings.required_fields) {\n    const value = field === 'image' ? p.image_url : p[field];\n    if (!String(value ?? '').trim()) failures.push({ type: `field_missing:${field}`, details: '' });\n  }\n  if (p.image_url && (error || !imageTypes.includes(image?.mimeType))) {\n    const reason = typeof error === 'string' ? error : error?.message;\n    failures.push({ type: 'image_unavailable', details: reason ?? image?.mimeType ?? '' });\n  }\n  if (!tree.includes(p.category)) failures.push({ type: 'category_unknown', details: p.category });\n  const badEans = p.articles.filter((a) => a.ean !== '' && !eanValid(String(a.ean)));\n  if (badEans.length) failures.push({ type: 'ean_invalid', details: badEans.map((a) => a.article_id).join(',') });\n  const badPrices = p.articles.filter((a) => !priceValid(a));\n  if (badPrices.length) failures.push({ type: 'price_invalid', details: badPrices.map((a) => a.article_id).join(',') });\n\n  const findings = failures.map((f) => ({\n    partner_id: p.partner_id,\n    product_id: p.product_id,\n    type: f.type,\n    source: 'rule',\n    details: f.details,\n    confidence: '',\n    state: 'confirmed',\n    decided_by: '',\n    decided_at: '',\n    content_hash: p.content_hash,\n    created_at: now,\n    updated_at: now,\n  }));\n  return {\n    json: {\n      ...p,\n      content: JSON.stringify({\n        name: p.name,\n        description: p.description,\n        brand: p.brand,\n        category: p.category,\n        image_url: p.image_url,\n        language: p.language,\n      }),\n      // The other categories under the same parent: what the category check compares with.\n      siblings: tree.filter((t) => t !== p.category && parentOf(t) === parentOf(p.category)).map(lastPart),\n      status: findings.length ? 'held' : 'accepted',\n      // A product that goes on to the model is saved without its version until the model has\n      // checked it: a run that stops in between leaves it to be checked again.\n      saved_content_hash: findings.length ? p.content_hash : '',\n      checked_by: 'rules',\n      checked_at: now,\n      findings,\n    },\n    binary: item.binary,\n  };\n});"
+        "jsCode": "const settings = $('Settings').first().json;\nconst tree = $('Read categories')\n  .all()\n  .map((row) => row.json.path)\n  .filter(Boolean);\nconst imageTypes = ['image/jpeg', 'image/png'];\nconst now = new Date().toISOString();\n\nconst parentOf = (path) => (path.includes(' > ') ? path.slice(0, path.lastIndexOf(' > ')) : '');\nconst lastPart = (path) => path.split(' > ').pop();\nconst eanValid = (code) => {\n  if (!/^\\d{13}$/.test(code)) return false;\n  const total = [...code.slice(0, 12)].reduce((sum, d, i) => sum + Number(d) * (i % 2 ? 3 : 1), 0);\n  return (10 - (total % 10)) % 10 === Number(code[12]);\n};\nconst priceValid = (a) =>\n  Number.isFinite(a.price) && a.price > 0 && (a.regular_price === null || a.regular_price >= a.price);\n\n// What the offer must name under the GPSR, Regulation (EU) 2023/988, Article 19 (a) and (b): the\n// manufacturer, and a person responsible in the EU unless the manufacturer is established there.\n// An address is in the EU when it names an EU country in one of the EU's languages\n// (\"Niederlande\", \"España\"); an address without a country does not show that it is.\nconst EU = 'AT BE BG HR CY CZ DK EE FI FR DE GR IE IT LV LT LU MT NL PL PT RO SK SI ES SE'.split(' ');\nconst EU_LANGUAGES = 'bg cs da de el en es et fi fr ga hr hu it lt lv mt nl pl pt ro sk sl sv'.split(' ');\nconst EU_NAMES = [\n  ...new Set(\n    EU_LANGUAGES.flatMap((language) => {\n      const names = new Intl.DisplayNames([language], { type: 'region' });\n      return EU.map((code) => names.of(code).toLowerCase());\n    }),\n  ),\n];\nconst escapeRegex = (text) => text.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst inEu = (address) =>\n  EU_NAMES.some((name) => new RegExp(`(?<!\\\\p{L})${escapeRegex(name)}(?!\\\\p{L})`, 'u').test(address.toLowerCase()));\nconst filled = (value) => String(value ?? '').trim() !== '';\nconst MANUFACTURER = ['manufacturer_name', 'manufacturer_address', 'manufacturer_contact'];\nconst RESPONSIBLE = ['responsible_name', 'responsible_address', 'responsible_contact'];\n// The electronic address is an e-mail address or a website; a phone number alone is not one.\nconst ELECTRONIC = /[^\\s@]+@[^\\s@]+\\.[a-z]{2,}|https?:\\/\\/\\S+|www\\.\\S+\\.[a-z]{2,}/i;\nconst given = (a, f) => filled(a[f]) && (!f.endsWith('_contact') || ELECTRONIC.test(a[f]));\nconst missingSafetyInfo = (a) => {\n  const missing = MANUFACTURER.filter((f) => !given(a, f));\n  if (filled(a.manufacturer_address) && inEu(a.manufacturer_address)) return missing;\n  const absent = RESPONSIBLE.filter((f) => !given(a, f));\n  if (!absent.length && !inEu(a.responsible_address)) absent.push('responsible_country');\n  return [...missing, ...absent];\n};\n\nreturn $input.all().map((item) => {\n  // A failed image download leaves its error on the record it was merged with.\n  const { error, ...p } = item.json;\n  const image = item.binary?.image;\n  const failures = [];\n  for (const field of settings.required_fields) {\n    const value = field === 'image' ? p.image_url : p[field];\n    if (!String(value ?? '').trim()) failures.push({ type: `field_missing:${field}`, details: '' });\n  }\n  if (p.image_url && (error || !imageTypes.includes(image?.mimeType))) {\n    const reason = typeof error === 'string' ? error : error?.message;\n    failures.push({ type: 'image_unavailable', details: reason ?? image?.mimeType ?? '' });\n  }\n  if (!tree.includes(p.category)) failures.push({ type: 'category_unknown', details: p.category });\n  const badEans = p.articles.filter((a) => a.ean !== '' && !eanValid(String(a.ean)));\n  if (badEans.length) failures.push({ type: 'ean_invalid', details: badEans.map((a) => a.article_id).join(',') });\n  const badPrices = p.articles.filter((a) => !priceValid(a));\n  if (badPrices.length) failures.push({ type: 'price_invalid', details: badPrices.map((a) => a.article_id).join(',') });\n  const safetyMissing = missingSafetyInfo(p.attributes ?? {});\n  if (safetyMissing.length) failures.push({ type: 'safety_info_missing', details: safetyMissing.join(',') });\n\n  const findings = failures.map((f) => ({\n    partner_id: p.partner_id,\n    product_id: p.product_id,\n    type: f.type,\n    source: 'rule',\n    details: f.details,\n    confidence: '',\n    state: 'confirmed',\n    decided_by: '',\n    decided_at: '',\n    content_hash: p.content_hash,\n    created_at: now,\n    updated_at: now,\n  }));\n  return {\n    json: {\n      ...p,\n      content: JSON.stringify({\n        name: p.name,\n        description: p.description,\n        brand: p.brand,\n        category: p.category,\n        image_url: p.image_url,\n        language: p.language,\n      }),\n      // The other categories under the same parent: what the category check compares with.\n      siblings: tree.filter((t) => t !== p.category && parentOf(t) === parentOf(p.category)).map(lastPart),\n      status: findings.length ? 'held' : 'accepted',\n      // A product that goes on to the model is saved without its version until the model has\n      // checked it: a run that stops in between leaves it to be checked again.\n      saved_content_hash: findings.length ? p.content_hash : '',\n      checked_by: 'rules',\n      checked_at: now,\n      findings,\n    },\n    binary: item.binary,\n  };\n});"
       }
     },
     {
@@ -831,7 +831,7 @@
         300
       ],
       "parameters": {
-        "numberInputs": 3
+        "numberInputs": 4
       }
     },
     {
@@ -864,7 +864,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "const now = new Date().toISOString();\nconst parentOf = (path) => (path.includes(' > ') ? path.slice(0, path.lastIndexOf(' > ')) : '');\n\nconst finding = (p, type, state, details, confidence = '') => ({\n  partner_id: p.partner_id,\n  product_id: p.product_id,\n  type,\n  source: 'model',\n  details: JSON.stringify(details),\n  confidence: String(confidence),\n  state,\n  decided_by: '',\n  decided_at: '',\n  content_hash: p.content_hash,\n  created_at: now,\n  updated_at: now,\n});\n\n// What the versions already have. A check repeated after a failure may find the same again:\n// such a finding stays as it is, with its state and the time it was first found.\nconst existing = $('Read findings')\n  .all()\n  .map((row) => row.json);\nconst KEPT = ['needs_review', 'confirmed', 'sent_to_partner', 'dismissed'];\nconst HOLDING = ['needs_review', 'confirmed', 'sent_to_partner'];\nconst known = (f) =>\n  existing.find(\n    (e) =>\n      e.partner_id === f.partner_id &&\n      e.product_id === f.product_id &&\n      e.content_hash === f.content_hash &&\n      e.type === f.type &&\n      KEPT.includes(e.state),\n  );\n\n// Calls of one product, by partner and product.\nconst partners = new Map();\nfor (const { json: call } of $input.all()) {\n  const p = call.product;\n  if (!partners.has(p.partner_id)) partners.set(p.partner_id, new Map());\n  const products = partners.get(p.partner_id);\n  if (!products.has(p.product_id)) products.set(p.product_id, { product: p, calls: [] });\n  products.get(p.product_id).calls.push(call);\n}\n\nreturn [...partners.values()].flatMap((products) =>\n  [...products.values()].map(({ product: p, calls }) => {\n    const findings = [];\n    const failed = calls.filter((c) => c.status === 'failed');\n    const invalid = calls.filter((c) => c.status === 'invalid_response');\n    if (failed.length) {\n      const details = failed.map((c) => ({ task: c.task, error: c.error }));\n      findings.push(finding(p, 'model_unavailable', 'needs_review', details));\n    }\n    if (invalid.length) {\n      const details = invalid.map((c) => ({ task: c.task, answer: c.answer }));\n      findings.push(finding(p, 'model_invalid_response', 'needs_review', details));\n    }\n    for (const { task, status, result } of calls) {\n      if (status !== 'ok') continue;\n      if (task === 'category_check' && result.category_verdict === 'suspicious') {\n        // A sibling that names the product is already the place to move it to.\n        const suggestion = result.naming_sibling\n          ? { suggested_category: [parentOf(p.category), result.naming_sibling].filter(Boolean).join(' > ') }\n          : {};\n        const details = { ...result, assigned_category: p.category, ...suggestion };\n        findings.push(finding(p, 'category_suspicious', 'needs_review', details, result.confidence));\n      }\n      if (task === 'category_check' && result.category_verdict === 'insufficient_data') {\n        findings.push(finding(p, 'insufficient_data', 'confirmed', result, result.confidence));\n      }\n      if (task === 'image_text_match' && result.image_verdict === 'mismatch') {\n        findings.push(finding(p, 'image_mismatch', 'needs_review', result, result.confidence));\n      }\n      if (task === 'image_text_match' && p.language && result.text_language !== p.language) {\n        const details = { declared: p.language, detected: result.text_language };\n        findings.push(finding(p, 'language_mismatch', 'needs_review', details));\n      }\n    }\n    const again = findings.filter(known);\n    const fresh = findings.filter((f) => !known(f));\n    const held = fresh.length || again.some((f) => HOLDING.includes(known(f).state));\n    return {\n      json: {\n        partner_id: p.partner_id,\n        product_id: p.product_id,\n        // Saved without its version when a check failed, so the next intake checks it again.\n        content_hash: failed.length || invalid.length ? '' : p.content_hash,\n        version: p.content_hash,\n        content: p.content,\n        run_id: p.run_id,\n        status: held ? 'held' : 'accepted',\n        checked_by: 'model',\n        checked_at: now,\n        findings: fresh,\n        found_again: again.map((f) => f.type),\n      },\n    };\n  }),\n);"
+        "jsCode": "const now = new Date().toISOString();\nconst parentOf = (path) => (path.includes(' > ') ? path.slice(0, path.lastIndexOf(' > ')) : '');\n\nconst finding = (p, type, state, details, confidence = '') => ({\n  partner_id: p.partner_id,\n  product_id: p.product_id,\n  type,\n  source: 'model',\n  details: JSON.stringify(details),\n  confidence: String(confidence),\n  state,\n  decided_by: '',\n  decided_at: '',\n  content_hash: p.content_hash,\n  created_at: now,\n  updated_at: now,\n});\n\n// What the versions already have. A check repeated after a failure may find the same again:\n// such a finding stays as it is, with its state and the time it was first found.\nconst existing = $('Read findings')\n  .all()\n  .map((row) => row.json);\nconst KEPT = ['needs_review', 'confirmed', 'sent_to_partner', 'dismissed'];\nconst HOLDING = ['needs_review', 'confirmed', 'sent_to_partner'];\nconst known = (f) =>\n  existing.find(\n    (e) =>\n      e.partner_id === f.partner_id &&\n      e.product_id === f.product_id &&\n      e.content_hash === f.content_hash &&\n      e.type === f.type &&\n      KEPT.includes(e.state),\n  );\n\n// Calls of one product, by partner and product.\nconst partners = new Map();\nfor (const { json: call } of $input.all()) {\n  const p = call.product;\n  if (!partners.has(p.partner_id)) partners.set(p.partner_id, new Map());\n  const products = partners.get(p.partner_id);\n  if (!products.has(p.product_id)) products.set(p.product_id, { product: p, calls: [] });\n  products.get(p.product_id).calls.push(call);\n}\n\nreturn [...partners.values()].flatMap((products) =>\n  [...products.values()].map(({ product: p, calls }) => {\n    const findings = [];\n    const failed = calls.filter((c) => c.status === 'failed');\n    const invalid = calls.filter((c) => c.status === 'invalid_response');\n    if (failed.length) {\n      const details = failed.map((c) => ({ task: c.task, error: c.error }));\n      findings.push(finding(p, 'model_unavailable', 'needs_review', details));\n    }\n    if (invalid.length) {\n      const details = invalid.map((c) => ({ task: c.task, answer: c.answer }));\n      findings.push(finding(p, 'model_invalid_response', 'needs_review', details));\n    }\n    for (const { task, status, result } of calls) {\n      if (status !== 'ok') continue;\n      if (task === 'category_check' && result.category_verdict === 'suspicious') {\n        // A sibling that names the product is already the place to move it to.\n        const suggestion = result.naming_sibling\n          ? { suggested_category: [parentOf(p.category), result.naming_sibling].filter(Boolean).join(' > ') }\n          : {};\n        const details = { ...result, assigned_category: p.category, ...suggestion };\n        findings.push(finding(p, 'category_suspicious', 'needs_review', details, result.confidence));\n      }\n      if (task === 'category_check' && result.category_verdict === 'insufficient_data') {\n        findings.push(finding(p, 'insufficient_data', 'confirmed', result, result.confidence));\n      }\n      if (task === 'image_text_match' && result.image_verdict === 'mismatch') {\n        findings.push(finding(p, 'image_mismatch', 'needs_review', result, result.confidence));\n      }\n      if (task === 'image_text_match' && p.language && result.text_language !== p.language) {\n        const details = { declared: p.language, detected: result.text_language };\n        findings.push(finding(p, 'language_mismatch', 'needs_review', details));\n      }\n      if (task === 'safety_info_check') {\n        const wrong = result.checks.filter((c) => !c.ok);\n        const fields = wrong.map((c) => ({ field: c.field, value: p.attributes?.[c.field] ?? '' }));\n        if (fields.length) findings.push(finding(p, 'safety_info_doubtful', 'needs_review', { fields }));\n      }\n    }\n    const again = findings.filter(known);\n    const fresh = findings.filter((f) => !known(f));\n    const held = fresh.length || again.some((f) => HOLDING.includes(known(f).state));\n    return {\n      json: {\n        partner_id: p.partner_id,\n        product_id: p.product_id,\n        // Saved without its version when a check failed, so the next intake checks it again.\n        content_hash: failed.length || invalid.length ? '' : p.content_hash,\n        version: p.content_hash,\n        content: p.content,\n        run_id: p.run_id,\n        status: held ? 'held' : 'accepted',\n        checked_by: 'model',\n        checked_at: now,\n        findings: fresh,\n        found_again: again.map((f) => f.type),\n      },\n    };\n  }),\n);"
       }
     },
     {
@@ -1387,6 +1387,68 @@
         },
         "options": {}
       }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000035",
+      "name": "Safety check requests",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3300,
+        520
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "run_id",
+              "type": "string",
+              "value": "={{ $json.run_id }}"
+            },
+            {
+              "id": "s2",
+              "name": "task",
+              "type": "string",
+              "value": "safety_info_check"
+            },
+            {
+              "id": "s3",
+              "name": "product",
+              "type": "object",
+              "value": "={{ $json.product }}"
+            },
+            {
+              "id": "s4",
+              "name": "fields",
+              "type": "object",
+              "value": "={{ Object.fromEntries(['manufacturer_name', 'manufacturer_address', 'responsible_name', 'responsible_address'].filter((f) => String($json.product.attributes?.[f] ?? '').trim()).map((f) => [f, $json.product.attributes[f]])) }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000036",
+      "name": "Check safety info",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3520,
+        520
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "llmcall001"
+        },
+        "mode": "each",
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -1626,6 +1688,11 @@
             "node": "Check category",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Safety check requests",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -1745,6 +1812,28 @@
             "node": "Read products",
             "type": "main",
             "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety check requests": {
+      "main": [
+        [
+          {
+            "node": "Check safety info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check safety info": {
+      "main": [
+        [
+          {
+            "node": "All checks",
+            "type": "main",
+            "index": 3
           }
         ]
       ]

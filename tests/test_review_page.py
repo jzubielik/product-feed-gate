@@ -103,6 +103,50 @@ def described(type_: str, details, source: str = "model") -> dict:
             "in German",
         ),
         (
+            "safety_info_missing",
+            "manufacturer_contact",
+            "rule",
+            "The offer does not name the manufacturer's e-mail address or website.",
+            "Add the product safety information (GPSR): the manufacturer, and for a manufacturer"
+            " outside the EU, the person responsible in the EU.",
+        ),
+        (
+            "safety_info_missing",
+            "manufacturer_name,responsible_name,responsible_contact",
+            "rule",
+            "The offer does not name the manufacturer's name, the name of the person responsible"
+            " in the EU and the e-mail address or website of the person responsible in the EU.",
+            "(GPSR)",
+        ),
+        (
+            "safety_info_missing",
+            "responsible_country",
+            "rule",
+            "The offer does not name a person responsible in the EU (the one named is outside"
+            " the EU).",
+            "(GPSR)",
+        ),
+        (
+            "safety_info_doubtful",
+            {"fields": [{"field": "manufacturer_name", "value": "siehe Verpackung"}]},
+            "model",
+            'The manufacturer\'s name "siehe Verpackung" is not a name.',
+            "Enter the real name and full postal address.",
+        ),
+        (
+            "safety_info_doubtful",
+            {
+                "fields": [
+                    {"field": "manufacturer_address", "value": "10115 Berlin"},
+                    {"field": "responsible_name", "value": "n/a"},
+                ]
+            },
+            "model",
+            'The manufacturer\'s postal address "10115 Berlin" is incomplete. The name of the'
+            ' person responsible in the EU "n/a" is not a name.',
+            "Enter the real name",
+        ),
+        (
             "model_unavailable",
             [{"task": "image_text_match"}],
             "model",

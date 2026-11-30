@@ -124,6 +124,49 @@ def test_every_task_has_its_own_way_through_the_workflow():
     assert [way.lower().replace(" ", "_") for way in ways] == tasks
 
 
+FIELDS = {"manufacturer_name": "n/a", "manufacturer_address": "Lindenstraße 12, 10115 Berlin"}
+CHECKS = {
+    "checks": [
+        {"field": "manufacturer_name", "ok": False, "reason": "A placeholder."},
+        {"field": "manufacturer_address", "ok": True, "reason": "Street, postcode and town."},
+    ]
+}
+
+
+def test_every_field_checked_once_is_ok():
+    call = result("safety_info_check", {"output": CHECKS}, fields=FIELDS)
+    assert (call["status"], call["result"]) == ("ok", CHECKS)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # A field is missing.
+        {"checks": CHECKS["checks"][:1]},
+        # A field came twice.
+        {"checks": [CHECKS["checks"][0], CHECKS["checks"][0]]},
+        # A field it did not get.
+        {"checks": [*CHECKS["checks"], {"field": "responsible_name", "ok": True, "reason": "."}]},
+        {"checks": [{**CHECKS["checks"][0], "ok": "no"}, CHECKS["checks"][1]]},
+        {"checks": [{**CHECKS["checks"][0], "reason": None}, CHECKS["checks"][1]]},
+        {},
+    ],
+)
+def test_checks_that_are_not_one_for_each_field_are_invalid(answer):
+    call = result("safety_info_check", {"output": answer}, fields=FIELDS)
+    assert call["status"] == "invalid_response"
+
+
+def test_model_does_not_get_the_safety_information():
+    from n8n_code import WORKFLOWS
+
+    nodes = json.loads((WORKFLOWS / "llm-call.json").read_text())["nodes"]
+    texts = [n["parameters"]["text"] for n in nodes if "$json.product.attributes" in str(n)]
+    assert len(texts) == 3
+    for text in texts:
+        assert "filter(([key]) => !/^(manufacturer|responsible)_/.test(key))" in text
+
+
 def test_model_settings():
     from n8n_code import WORKFLOWS
 
@@ -134,7 +177,13 @@ def test_model_settings():
         "json_object",
         0,
     )
-    calls = ("Image description", "Image text match", "Category check", "Category suggestion")
+    calls = (
+        "Image description",
+        "Image text match",
+        "Category check",
+        "Category suggestion",
+        "Safety info check",
+    )
     for name in calls:
         assert nodes[name]["onError"] == "continueErrorOutput"
 

@@ -355,6 +355,25 @@ def test_page_says_the_language_shares_the_call_of_the_image():
     assert f"<td>Description language</td><td>3</td><td>1</td><td>100%</td>{shared}" in html
 
 
+def test_safety_information_check_is_a_check_of_its_own():
+    calls = [call("1", "safety_info_check", "4", 0.001, DAY + "08:00:00Z")]
+    findings = [
+        finding("1", "safety_info_doubtful", "dismissed", DAY + "08:00:00Z", DAY + "10:00:00Z"),
+        {**finding("2", "safety_info_missing", "confirmed", DAY + "08:00:00Z"), "source": "rule"},
+    ]
+    events = [
+        event(DAY + "08:00:00Z", "created", "2", "safety_info_missing", actor="intake"),
+        event(DAY + "10:00:00Z", "dismissed", "1", "safety_info_doubtful"),
+    ]
+    result = numbers(findings=findings, events=events, runs=[], calls=calls)
+    [row] = result["versions"]
+    assert (row["task"], row["calls"], row["suspicions_decided"]) == ("safety_info_check", 1, 1)
+    html = run_node("Build page", {}, [{"json": result}])[0]["json"]["html"]
+    assert "<td>Safety information</td><td>4</td>" in html
+    assert "Product safety information looks wrong" in html
+    assert "Product safety information missing" in html
+
+
 def test_days_and_months_are_figures_of_their_own_span():
     result = numbers()
     assert [d["checked"] for d in result["days"]] == [0, 0, 0, 0, 0, 10, 2]
