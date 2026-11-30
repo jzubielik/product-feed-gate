@@ -7,7 +7,9 @@ are saved as they were, so the step can be read after the next reset.
 
 import argparse
 import base64
+import csv
 import http.client
+import io
 import json
 import os
 import subprocess
@@ -103,6 +105,37 @@ def run_workflow(name: str) -> int:
     status = connection.getresponse().status
     connection.close()
     return status
+
+
+def accepted_products() -> list[dict]:
+    """The list a shop system gets from the gate: the rows of GET /webhook/accepted."""
+    login = f"{os.environ['REVIEW_USER']}:{os.environ['REVIEW_PASSWORD']}"
+    connection = http.client.HTTPConnection("localhost", int(os.environ.get("N8N_PORT", "5678")))
+    headers = {"Authorization": "Basic " + base64.b64encode(login.encode()).decode()}
+    connection.request("GET", "/webhook/accepted", headers=headers)
+    response = connection.getresponse()
+    body = response.read().decode("utf-8-sig")
+    connection.close()
+    if response.status != HTTPStatus.OK:
+        raise RuntimeError(f"accepted products: answered {response.status}")
+    return list(csv.DictReader(io.StringIO(body)))
+
+
+def accepted_differences(expected: list[dict], listed: list[dict]) -> list[str]:
+    """Held products the gate hands on, and products it keeps back though nothing holds them."""
+    wanted = {(p["partner_id"], p["product_id"]) for p in expected if not p["held"]}
+    got = [(row["partner_id"], row["product_id"]) for row in listed]
+    return [
+        *(
+            f"{' '.join(k)}: accepted, not in the list of accepted products"
+            for k in sorted(wanted - set(got))
+        ),
+        *(
+            f"{' '.join(k)}: in the list of accepted products, not expected"
+            for k in sorted(set(got) - wanted)
+        ),
+        *(f"{' '.join(k)}: listed twice" for k in sorted({k for k in got if got.count(k) > 1})),
+    ]
 
 
 def mails_since(start: datetime) -> list[dict]:
@@ -399,10 +432,12 @@ def play(
         *event_differences(expected.get("reviewer_events", []), tables["events"]),
         *mail_differences(expected.get("mails", []), mails),
     ]
+    kept_accepted = accepted_products()
+    differences += accepted_differences(expected["products"], kept_accepted)
     if before := expected.get("sent_as_in"):
         sent = earlier(before)["tables"]["findings"]
         differences += sending_differences(sent, tables["findings"])
-    kept = {**tables, "mails": mails}
+    kept = {**tables, "mails": mails, "accepted": kept_accepted}
     if "kpi" in expected:
         [kept["kpi"]] = page_data(n8n, project_id, KPI_PAGE)
         differences += kpi_differences(expected["kpi"], kept["kpi"])

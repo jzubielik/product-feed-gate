@@ -443,3 +443,30 @@ def test_replay_reads_earlier_steps_from_the_run_it_was_restored_from(tmp_path):
     assert earlier("8-kpi")["from"] == "played"
     after_first = partial(scenario.recorded_or_played, recorded, played, "1-first-intake", start)
     assert after_first("3-partner-lists")["from"] == "played"
+
+
+def expected_product(product_id: str, held: bool) -> dict:
+    return {"partner_id": "P1", "product_id": product_id, "held": held, "findings": []}
+
+
+def listed(*product_ids: str) -> list[dict]:
+    return [{"partner_id": "P1", "product_id": p} for p in product_ids]
+
+
+def test_list_of_accepted_products_is_every_product_that_is_not_held():
+    expected = [expected_product("A", False), expected_product("B", True)]
+    assert scenario.accepted_differences(expected, listed("A")) == []
+
+
+def test_held_product_handed_on_and_accepted_one_kept_back_are_named():
+    expected = [expected_product("A", False), expected_product("B", True)]
+    assert scenario.accepted_differences(expected, listed("B")) == [
+        "P1 A: accepted, not in the list of accepted products",
+        "P1 B: in the list of accepted products, not expected",
+    ]
+
+
+def test_product_listed_twice_is_named():
+    assert scenario.accepted_differences([expected_product("A", False)], listed("A", "A")) == [
+        "P1 A: listed twice"
+    ]

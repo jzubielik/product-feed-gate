@@ -1,0 +1,388 @@
+{
+  "id": "acceptedproducts001",
+  "name": "accepted-products",
+  "nodes": [
+    {
+      "id": "a9000000-0000-4000-8000-000000000001",
+      "name": "Accepted products",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "accepted",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "reviewbasic001",
+          "name": "review-page"
+        }
+      },
+      "webhookId": "a9000000-0000-4000-8000-000000000101"
+    },
+    {
+      "id": "a9000000-0000-4000-8000-000000000002",
+      "name": "Read checked products",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        -100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "products"
+        },
+        "returnAll": true,
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "content_hash",
+              "condition": "isNotEmpty"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a9000000-0000-4000-8000-000000000003",
+      "name": "Read open findings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "findings"
+        },
+        "returnAll": true,
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "state",
+              "condition": "eq",
+              "keyValue": "needs_review"
+            },
+            {
+              "keyName": "state",
+              "condition": "eq",
+              "keyValue": "confirmed"
+            },
+            {
+              "keyName": "state",
+              "condition": "eq",
+              "keyValue": "sent_to_partner"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a9000000-0000-4000-8000-000000000004",
+      "name": "Without open findings",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        0
+      ],
+      "alwaysOutputData": true,
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByFields",
+        "fieldsToMatchString": "partner_id, product_id",
+        "joinMode": "keepNonMatches",
+        "outputDataFrom": "input1",
+        "options": {}
+      }
+    },
+    {
+      "id": "a9000000-0000-4000-8000-000000000005",
+      "name": "Any accepted",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a1",
+              "leftValue": "={{ $json.product_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a9000000-0000-4000-8000-000000000006",
+      "name": "Columns",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "partner_id",
+              "name": "partner_id",
+              "type": "string",
+              "value": "={{ $json.partner_id }}"
+            },
+            {
+              "id": "product_id",
+              "name": "product_id",
+              "type": "string",
+              "value": "={{ $json.product_id }}"
+            },
+            {
+              "id": "language",
+              "name": "language",
+              "type": "string",
+              "value": "={{ JSON.parse($json.content).language ?? '' }}"
+            },
+            {
+              "id": "name",
+              "name": "name",
+              "type": "string",
+              "value": "={{ JSON.parse($json.content).name ?? '' }}"
+            },
+            {
+              "id": "description",
+              "name": "description",
+              "type": "string",
+              "value": "={{ JSON.parse($json.content).description ?? '' }}"
+            },
+            {
+              "id": "brand",
+              "name": "brand",
+              "type": "string",
+              "value": "={{ JSON.parse($json.content).brand ?? '' }}"
+            },
+            {
+              "id": "category",
+              "name": "category",
+              "type": "string",
+              "value": "={{ JSON.parse($json.content).category ?? '' }}"
+            },
+            {
+              "id": "image_url",
+              "name": "image_url",
+              "type": "string",
+              "value": "={{ JSON.parse($json.content).image_url ?? '' }}"
+            },
+            {
+              "id": "checked_at",
+              "name": "checked_at",
+              "type": "string",
+              "value": "={{ $json.checked_at }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a9000000-0000-4000-8000-000000000007",
+      "name": "As CSV",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "operation": "csv",
+        "binaryPropertyName": "data",
+        "options": {
+          "fileName": "accepted-products.csv"
+        }
+      }
+    },
+    {
+      "id": "a9000000-0000-4000-8000-000000000008",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "binary",
+        "responseDataSource": "set",
+        "inputFieldName": "data",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/csv; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a9000000-0000-4000-8000-000000000009",
+      "name": "Respond nothing accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "partner_id,product_id,language,name,description,brand,category,image_url,checked_at\n",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/csv; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Accepted products": {
+      "main": [
+        [
+          {
+            "node": "Read checked products",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read open findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read checked products": {
+      "main": [
+        [
+          {
+            "node": "Without open findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read open findings": {
+      "main": [
+        [
+          {
+            "node": "Without open findings",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Without open findings": {
+      "main": [
+        [
+          {
+            "node": "Any accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any accepted": {
+      "main": [
+        [
+          {
+            "node": "Columns",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond nothing accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Columns": {
+      "main": [
+        [
+          {
+            "node": "As CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "As CSV": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "errorhandler001"
+  },
+  "pinData": {}
+}

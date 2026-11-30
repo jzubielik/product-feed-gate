@@ -426,6 +426,10 @@ def test_page_shows_times_as_hours_or_days():
     assert 'longest <b class="inline">2 d</b>' in html
 
 
+def test_page_says_the_cost_is_counted_at_list_prices():
+    assert '<span class="assumed">at list prices</span>' in page()
+
+
 def test_page_keeps_cents_of_a_small_cost_readable():
     html = page()
     assert "<b>$0.006</b>" in html
