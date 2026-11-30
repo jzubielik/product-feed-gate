@@ -89,3 +89,23 @@ def test_sign_in_gives_up_after_the_last_try(monkeypatch, owner):
     monkeypatch.setattr(n8n_setup, "N8n", lambda url: BusyN8n(refusals=99))
     with pytest.raises(urllib.error.HTTPError):
         n8n_setup.connect(wait=lambda seconds: None)
+
+
+class PagedN8n:
+    """Gives rows 250 at a time, as n8n does whatever is asked for."""
+
+    def __init__(self, count: int):
+        self.count = count
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        if path.endswith("/data-tables"):
+            return {"data": [{"name": "model_calls", "id": "t"}]}
+        skip = int(path.split("skip=")[1])
+        page = [{"id": i} for i in range(skip, min(skip + 250, self.count))]
+        return {"count": self.count, "data": page}
+
+
+@pytest.mark.parametrize("count", [0, 250, 253, 501])
+def test_every_row_is_read_page_by_page(count):
+    read = n8n_setup.rows(PagedN8n(count), "p", "model_calls")
+    assert [r["id"] for r in read] == list(range(count))

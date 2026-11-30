@@ -165,10 +165,17 @@ def connect(wait=time.sleep) -> tuple[N8n, str]:
 def rows(n8n: N8n, project_id: str, name: str) -> list[dict]:
     tables = n8n.call("GET", f"/rest/projects/{project_id}/data-tables")["data"]
     table_id = next(t["id"] for t in tables if t["name"] == name)
-    page = n8n.call("GET", f"/rest/projects/{project_id}/data-tables/{table_id}/rows?take=1000")
-    if page["count"] != len(page["data"]):
-        raise RuntimeError(f"{name}: {page['count']} rows, only {len(page['data'])} returned")
-    return page["data"]
+    # n8n gives at most 250 rows a page.
+    read: list[dict] = []
+    while True:
+        path = f"/rest/projects/{project_id}/data-tables/{table_id}/rows?take=250&skip={len(read)}"
+        page = n8n.call("GET", path)
+        read += page["data"]
+        if not page["data"] or len(read) >= page["count"]:
+            break
+    if len(read) != page["count"]:
+        raise RuntimeError(f"{name}: {page['count']} rows, {len(read)} read")
+    return read
 
 
 def main(argv: list[str] | None = None) -> None:

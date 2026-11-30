@@ -44,6 +44,16 @@ OUTSIDE_THE_EU = {
     "manufacturer_address": "88 Harbour Road, Ningbo 315000, China",
     "manufacturer_contact": "www.harbour-light.example",
 }
+
+
+def safety_info(entry: sets.Entry) -> dict[str, str]:
+    """The attributes of the entry; a doubtful one may name its field and value: "field=value"."""
+    if entry.defect == "safety_info_doubtful" and entry.value:
+        field, value = entry.value.split("=", 1)
+        return {**IN_THE_EU, field: value}
+    return SAFETY_INFO.get(entry.defect, IN_THE_EU)
+
+
 SAFETY_INFO = {
     "safety_info_missing": OUTSIDE_THE_EU,
     "safety_info_doubtful": {**IN_THE_EU, "manufacturer_name": "see packaging"},
@@ -119,7 +129,7 @@ def generate(
                 category=category,
                 images=[f"{media_base}/{image_name}"],
                 articles=[_article(product_id, rng, entry.defect == "ean_invalid")],
-                attributes=SAFETY_INFO.get(entry.defect, IN_THE_EU),
+                attributes=safety_info(entry),
             )
         )
         answers.append(

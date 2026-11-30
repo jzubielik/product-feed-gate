@@ -8,20 +8,33 @@ run_node = partial(run_node, "llm-call")
 
 PRODUCT = {"partner_id": "P1", "product_id": "X", "content_hash": "h"}
 IMAGE_OK = {
+    "text_kind": "shorts",
+    "text_colour": "grey",
+    "kind_shown": True,
+    "colour_shown": True,
     "image_verdict": "match",
     "mismatch_type": None,
     "confidence": 0.9,
     "reason": "Fits.",
     "text_language": "de",
 }
-CATEGORY_OK = {
-    "product_kind": "shorts",
-    "parent_kind": "shorts",
-    "naming_sibling": None,
-    "reason": "Same kind.",
-    "category_verdict": "ok",
-    "confidence": 0.9,
-}
+IN_CHINOS = {**PRODUCT, "category": "Apparel > Shorts > Chino Shorts"}
+
+
+def placed(fits: list, kind: str | None = "shorts", under_parent: bool = True) -> dict:
+    """The model's answer about the candidates of the branch: the assigned one and its siblings."""
+    candidates = ["Cargo Shorts", "Chino Shorts", "Denim Shorts"]
+    return {
+        "product_kind": kind,
+        "under_parent": under_parent,
+        "answers": [
+            {"category": c, "reason": f"About {c}.", "fits": c in fits} for c in candidates
+        ],
+        "confidence": 0.9,
+    }
+
+
+CATEGORY_OK = placed(["Chino Shorts"])
 DESCRIPTION = {"kind": "shorts", "colour": "grey", "description": "A pair of grey shorts."}
 SIBLINGS = ["Cargo Shorts", "Denim Shorts"]
 TREE = ["Apparel > Shorts", "Apparel > Hats"]
@@ -61,9 +74,41 @@ def test_image_answer_outside_the_schema_is_invalid(answer):
     assert (call["status"], call["result"], call["answer"]) == ("invalid_response", None, answer)
 
 
-def test_mismatch_with_its_type_is_ok():
-    answer = {**IMAGE_OK, "image_verdict": "mismatch", "mismatch_type": "different_product"}
+OTHER_PRODUCT = {
+    **IMAGE_OK,
+    "kind_shown": False,
+    "colour_shown": None,
+    "image_verdict": "mismatch",
+    "mismatch_type": "different_product",
+}
+OTHER_COLOUR = {
+    **IMAGE_OK,
+    "colour_shown": False,
+    "image_verdict": "mismatch",
+    "mismatch_type": "different_color",
+}
+NO_COLOUR_IN_TEXT = {**IMAGE_OK, "text_colour": None, "colour_shown": None}
+
+
+@pytest.mark.parametrize("answer", [OTHER_PRODUCT, OTHER_COLOUR, NO_COLOUR_IN_TEXT])
+def test_verdict_that_follows_from_what_is_shown_is_ok(answer):
     assert result("image_text_match", {"output": answer})["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # The product and its colour are shown, yet the verdict is a mismatch.
+        {**IMAGE_OK, "image_verdict": "mismatch", "mismatch_type": "different_product"},
+        {**OTHER_PRODUCT, "mismatch_type": "different_color"},
+        {**OTHER_COLOUR, "image_verdict": "match", "mismatch_type": None},
+        {**IMAGE_OK, "kind_shown": "yes"},
+        {k: v for k, v in IMAGE_OK.items() if k != "colour_shown"},
+        {**IMAGE_OK, "text_kind": ""},
+    ],
+)
+def test_verdict_that_does_not_follow_from_what_is_shown_is_invalid(answer):
+    assert result("image_text_match", {"output": answer})["status"] == "invalid_response"
 
 
 @pytest.mark.parametrize(
@@ -79,17 +124,86 @@ def test_image_description_needs_every_field_filled(answer, status):
     assert result("image_description", {"output": answer})["status"] == status
 
 
+def category(answer: dict) -> dict:
+    return result("category_check", {"output": answer}, product=IN_CHINOS, siblings=SIBLINGS)
+
+
 @pytest.mark.parametrize(
-    ("answer", "status"),
+    ("answer", "verdict", "sibling", "reason"),
     [
-        (CATEGORY_OK, "ok"),
-        ({**CATEGORY_OK, "category_verdict": "suspicious", "naming_sibling": "Cargo Shorts"}, "ok"),
-        ({**CATEGORY_OK, "naming_sibling": "Linen Shorts"}, "invalid_response"),
-        ({**CATEGORY_OK, "category_verdict": "wrong"}, "invalid_response"),
+        # The assigned category fits.
+        (placed(["Chino Shorts"]), "ok", None, "About Chino Shorts."),
+        # So does a sibling: a product may have more than one place.
+        (placed(["Chino Shorts", "Cargo Shorts"]), "ok", None, "About Chino Shorts."),
+        # Only siblings fit: the first of them is where it belongs.
+        (
+            placed(["Denim Shorts", "Cargo Shorts"]),
+            "suspicious",
+            "Cargo Shorts",
+            "About Cargo Shorts.",
+        ),
+        # None names it, but it is of the branch's kind: the seller's choice stands.
+        (placed([]), "ok", None, "About Chino Shorts."),
+        # None names it and it is another kind of product.
+        (placed([], under_parent=False), "suspicious", None, "About Chino Shorts."),
+        (placed(["Chino Shorts"], kind=None), "insufficient_data", None, "About Chino Shorts."),
     ],
 )
-def test_category_answer_may_only_name_a_given_sibling(answer, status):
-    assert result("category_check", {"output": answer}, siblings=SIBLINGS)["status"] == status
+def test_category_verdict_follows_from_where_the_product_fits(answer, verdict, sibling, reason):
+    call = category(answer)
+    assert call["status"] == "ok"
+    got = call["result"]
+    assert (got["category_verdict"], got["naming_sibling"], got["reason"]) == (
+        verdict,
+        sibling,
+        reason,
+    )
+    assert (got["product_kind"], got["confidence"]) == (answer["product_kind"], 0.9)
+
+
+def without(answer: dict, name: str) -> dict:
+    return {**answer, "answers": [a for a in answer["answers"] if a["category"] != name]}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # A candidate is missing.
+        without(CATEGORY_OK, "Denim Shorts"),
+        # A candidate came twice in place of another.
+        {
+            **CATEGORY_OK,
+            "answers": [
+                *without(CATEGORY_OK, "Denim Shorts")["answers"],
+                CATEGORY_OK["answers"][0],
+            ],
+        },
+        # A category that is not a candidate.
+        {
+            **CATEGORY_OK,
+            "answers": [*CATEGORY_OK["answers"], {"category": "Hats", "reason": ".", "fits": True}],
+        },
+        {**CATEGORY_OK, "under_parent": "yes"},
+        {**CATEGORY_OK, "product_kind": ""},
+        {**CATEGORY_OK, "confidence": 2},
+        {**CATEGORY_OK, "answers": [{**a, "fits": "true"} for a in CATEGORY_OK["answers"]]},
+    ],
+)
+def test_category_answer_must_cover_every_candidate_once(answer):
+    assert category(answer)["status"] == "invalid_response"
+
+
+def test_category_check_gets_the_candidates_the_assigned_one_and_the_parent():
+    from n8n_code import WORKFLOWS
+
+    nodes = json.loads((WORKFLOWS / "llm-call.json").read_text())["nodes"]
+    text = next(n for n in nodes if n["name"] == "Category check")["parameters"]["text"]
+    assert (
+        "candidates: [...$json.siblings, $json.product.category.split(' > ').pop()].sort()" in text
+    )
+    assert "parent: $json.product.category.split(' > ').slice(-2, -1)[0] ?? ''" in text
+    assert "assigned: $json.product.category.split(' > ').pop()," in text
+    assert "category: $json.product.category," not in text
 
 
 @pytest.mark.parametrize(

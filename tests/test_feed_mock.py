@@ -1,9 +1,10 @@
 import threading
+import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from decimal import Decimal
-from http.server import ThreadingHTTPServer
 from urllib.parse import quote
 
 import pytest
@@ -35,10 +36,21 @@ def base_url(tmp_path):
     (tmp_path / "catalog.xml").write_bytes(document)
     (tmp_path / "media").mkdir()
     (tmp_path / "media" / "P-1-1.jpg").write_bytes(b"jpeg")
-    server = ThreadingHTTPServer(("127.0.0.1", 0), feed_mock.make_handler(tmp_path))
+    server = feed_mock.Server(("127.0.0.1", 0), feed_mock.make_handler(tmp_path))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}"
     server.shutdown()
+
+
+def test_every_image_of_a_large_feed_fetched_at_once_comes_quickly(base_url):
+    def timed(_) -> float:
+        start = time.monotonic()
+        get(f"{base_url}/media/P-1-1.jpg")
+        return time.monotonic() - start
+
+    with ThreadPoolExecutor(100) as pool:
+        times = list(pool.map(timed, range(100)))
+    assert max(times) < 1
 
 
 def get(url: str) -> bytes:

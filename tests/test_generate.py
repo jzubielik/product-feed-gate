@@ -96,6 +96,16 @@ def test_doubtful_safety_information_gives_a_placeholder_for_the_manufacturer(tm
     assert key["expected_finding"] == "safety_info_doubtful"
 
 
+def test_doubtful_safety_information_takes_the_field_and_value_given(tmp_path, products):
+    out = tmp_path / "out"
+    entry = sets.Entry(1, "en", "safety_info_doubtful", "manufacturer_address=10115 Berlin")
+    generate.generate([entry], products, out)
+    assert attributes(products_by_id(out)["P-1"]) == {
+        **generate.IN_THE_EU,
+        "manufacturer_address": "10115 Berlin",
+    }
+
+
 def test_wrong_language_is_declared_and_the_text_kept(tmp_path, products):
     out = tmp_path / "out"
     generate.generate([sets.Entry(1, "en", "language_wrong", "it")], products, out)

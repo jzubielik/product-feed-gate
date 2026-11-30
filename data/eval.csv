@@ -1,60 +1,60 @@
 row,lang,defect,value
-1539,it,,
+1539,it,wrong_category,Baby & Toddler > Nursing & Feeding > Feeding Essentials > Flatware Sets
 6482,it,,
 6616,de,,
-7660,fr,,
-9072,it,,
+7660,fr,color_change,bleu>rouge
+9072,it,safety_info_doubtful,manufacturer_name=see packaging
 778,en,,
 4286,en,,
 6715,en,,
-6607,en,,
-2227,cs,,
-2637,nl,,
+6607,en,image_swap,6235
+2227,cs,safety_info_missing,
+2637,nl,language_wrong,de
 1523,en,,
-1876,en,,
-2678,en,,
-3161,en,,
-3917,en,,
+1876,en,image_swap,6065
+2678,en,color_change,Brown>Green
+3161,en,color_change,Red>Green
+3917,en,wrong_category,Toys & Games > Toys > Art & Drawing Toys > Play Dough & Putty > Play Dough Tool Sets
 5660,en,,
 8125,en,,
 804,es,,
 6065,de,,
-9059,pt,,
-3515,en,,
+9059,pt,image_swap,5314
+3515,en,color_change,Blue>Red
 5583,en,,
 791,en,,
 2221,en,,
-4807,en,,
-6646,en,,
-9206,en,,
+4807,en,wrong_category,Toys & Games > Toys > Art & Drawing Toys > Play Dough & Putty
+6646,en,description_missing,
+9206,en,safety_info_missing,
 255,de,,
-428,sv,,
-5425,sv,,
-5234,en,,
+428,sv,safety_info_doubtful,manufacturer_name=n/a
+5425,sv,wrong_category,Baby & Toddler > Nursing & Feeding > Feeding Essentials > Baby Bottles > Anti Colic Bottles
+5234,en,ean_invalid,
 926,en,,
 3820,en,,
-4276,en,,
+4276,en,wrong_category,Baby & Toddler > Baby Toys & Activity Equipment > Baby Mobiles > Crib Mobiles
 8991,en,,
-1449,it,,
+1449,it,color_change,Nero>Giallo
 2094,fr,,
-4448,fr,,
+4448,fr,language_wrong,de
 2542,en,,
 5336,en,,
 9576,en,,
 3822,en,,
-8444,en,,
-8647,en,,
+8444,en,image_swap,9586
+8647,en,wrong_category,Toys & Games > Toys > Art & Drawing Toys > Play Dough & Putty
 2180,en,,
-6431,en,,
-4851,en,,
-1294,en,,
-951,fr,,
+6431,en,safety_info_doubtful,"manufacturer_address=10115 Berlin, Germany"
+4851,en,image_swap,6065
+1294,en,language_wrong,de
+951,fr,image_swap,712
 1865,de,,
 9064,de,,
 303,en,,
-7421,en,,
+7421,en,language_wrong,de
 9164,en,,
-1965,en,,
+1965,en,safety_info_doubtful,manufacturer_name=-
 5314,en,,
 2283,en,,
 2965,nl,,
@@ -69,33 +69,33 @@ row,lang,defect,value
 1320,en,,
 6235,en,,
 5345,nl,,
-8263,en,,
+8263,en,language_wrong,de
 5730,en,,
-712,en,,
+712,en,ean_invalid,
 2052,en,,
-2629,en,,
-2833,en,,
+2629,en,description_missing,
+2833,en,safety_info_doubtful,"manufacturer_address=Berlin, Germany"
 7974,en,,
 8939,en,,
 2756,nl,,
-7671,nl,,
-2663,da,,
+7671,nl,image_swap,5234
+2663,da,safety_info_doubtful,manufacturer_name=siehe Verpackung
 9401,fr,,
 575,en,,
 1169,en,,
 3008,en,,
 7928,en,,
-9098,en,,
+9098,en,wrong_category,Apparel & Accessories > Clothing > Clothing Tops > Sweatshirts
 7921,es,,
 3632,hu,,
-6336,en,,
+6336,en,image_swap,2476
 8842,en,,
 300,pl,,
-2476,nl,,
+2476,nl,wrong_category,Apparel & Accessories > Clothing > Clothing Tops > Tunics
 2567,nl,,
 5281,nl,,
 6244,de,,
 1312,en,,
 2356,en,,
-3048,en,,
+3048,en,language_wrong,de
 4353,en,,

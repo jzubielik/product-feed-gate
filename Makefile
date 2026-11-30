@@ -3,7 +3,7 @@ export
 
 SET ?= demo
 
-.PHONY: up down logs reset reset-state fetch categories data corrections intake partner-lists digest scenario scenario-replay
+.PHONY: up down logs reset reset-state fetch categories data corrections intake partner-lists digest scenario scenario-replay eval
 
 up:
 	@test -f .env || { echo "copy .env.example to .env and fill it in"; exit 1; }
@@ -43,6 +43,14 @@ reset-state:
 intake:
 	curl -sf -X POST http://localhost:$${N8N_PORT:-5678}/webhook/catalog-intake
 	@echo "catalog-intake finished"
+
+# One run of the evaluation set through the gate from empty tables, scored against the answer key
+# into docs/evaluation/runs. Calls the model for every product that passes the rules.
+eval:
+	$(MAKE) data SET=eval
+	$(MAKE) reset-state
+	$(MAKE) intake
+	uv run python -m product_feed_gate.evaluate
 
 # Sends every partner the list of confirmed findings now, as the morning schedule does.
 partner-lists:

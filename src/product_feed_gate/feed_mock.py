@@ -66,12 +66,18 @@ def make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    # The intake fetches every image of the feed at once; with the default queue of 5 the other
+    # connections wait for the client to retry and run into its timeout.
+    request_queue_size = 128
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="directory with catalog.xml and media/")
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args(argv)
-    server = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(args.root))
+    server = Server(("0.0.0.0", args.port), make_handler(args.root))
     print(f"serving {args.root} on port {args.port}", flush=True)
     server.serve_forever()
 
