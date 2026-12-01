@@ -30,6 +30,8 @@ decides only the cases the model raises.
 A 90-second video of the whole process, from the feed to the list of
 accepted products:
 
+https://github.com/user-attachments/assets/a0e5b8b8-4662-485e-9cd8-a1dfc5521d23
+
 ## Results
 
 Measured on 100 real catalogue products, 39 of which carry a
