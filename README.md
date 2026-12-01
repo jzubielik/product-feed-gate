@@ -25,6 +25,11 @@ decides only the cases the model raises.
 6. A corrected product closes its finding automatically; the shop system
    retrieves the list of products without open findings.
 
+## Demo
+
+A 90-second video of the whole process, from the feed to the list of
+accepted products:
+
 ## Results
 
 Measured on 100 real catalogue products, 39 of which carry a
