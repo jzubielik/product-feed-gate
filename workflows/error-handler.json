@@ -61,7 +61,7 @@
             {
               "id": "next",
               "name": "next",
-              "value": "={{ ({\"catalog-intake\": \"The next run, within the hour, pulls the same changes again and checks every product this run did not finish. Nothing has to be repeated manually. If this mail keeps coming, the feed or a workflow needs attention.\", \"partner-lists\": \"Lists that were sent and recorded stay sent. The others stay confirmed and go out with the next list: tomorrow at 07:00, or with Send now. A list that left without being recorded goes out again and tells the partner that it may repeat an earlier one.\", \"daily-digest\": \"Today's digest was not sent. The next one goes out tomorrow at 07:15; the review page shows the same queue now.\", \"review-decision\": \"A reviewer got the page “This was not completed” instead of the review page. The decision may be saved only in part: the reviewer has to go back to the review page and decide again whatever is still listed.\", \"pages\": \"The page could not be shown and nothing was changed. The person who opened it got the page “This page could not be shown”; trying again runs it once more.\", \"accepted-products\": \"The system that asked for the list got an error instead of it and nothing was changed. Its next request builds the list again.\"})[$json.workflow.name] ?? \"Open the execution to see what stopped.\" }}",
+              "value": "={{ ({\"catalog-intake\": \"The next run, within the hour, pulls the same changes again and checks every product this run did not finish. Nothing has to be repeated manually. If this mail keeps coming, the feed or a workflow needs attention.\", \"partner-lists\": \"Lists that were sent and recorded stay sent. The others stay confirmed and go out with the next hourly list, or with Send now. A list that left without being recorded goes out again and tells the partner that it may repeat an earlier one.\", \"daily-digest\": \"Today's digest was not sent. The next one goes out tomorrow at 07:15; the review page shows the same queue now.\", \"review-decision\": \"A reviewer got the page “This was not completed” instead of the review page. The decision may be saved only in part: the reviewer has to go back to the review page and decide again whatever is still listed.\", \"pages\": \"The page could not be shown and nothing was changed. The person who opened it got the page “This page could not be shown”; trying again runs it once more.\", \"accepted-products\": \"The system that asked for the list got an error instead of it and nothing was changed. Its next request builds the list again.\"})[$json.workflow.name] ?? \"Open the execution to see what stopped.\" }}",
               "type": "string"
             },
             {
@@ -73,7 +73,7 @@
             {
               "id": "message",
               "name": "message",
-              "value": "={{ $json.execution.error.message }}",
+              "value": "={{ $json.execution.error.node?.type === 'n8n-nodes-base.stopAndError' ? ($json.execution.error.messages?.[0] ?? $json.execution.error.message) : $json.execution.error.message }}",
               "type": "string"
             },
             {

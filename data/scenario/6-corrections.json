@@ -6,6 +6,13 @@
   "workflows": [
     "catalog-intake"
   ],
+  "mails": [
+    {
+      "to": "manager@shop.example",
+      "subject": "Catalogue checks: 1 new finding to decide",
+      "attachments": 0
+    }
+  ],
   "products": [
     {
       "partner_id": "demo-partner-a",

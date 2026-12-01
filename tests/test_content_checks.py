@@ -217,11 +217,11 @@ def checked(**changes) -> dict:
 PRODUCT = checked()["json"]
 DESCRIPTION = {"kind": "chino shorts", "colour": "grey", "description": "A pair of grey shorts."}
 IMAGE_OK = {
+    "same_product_throughout": True,
     "image_verdict": "match",
     "mismatch_type": None,
     "confidence": 0.9,
     "reason": "Fits.",
-    "text_language": "en",
 }
 CATEGORY_OK = {
     "product_kind": "shorts",
@@ -237,6 +237,7 @@ RESULTS = {
     "image_description": DESCRIPTION,
     "image_text_match": IMAGE_OK,
     "category_check": CATEGORY_OK,
+    "description_language": {"text_language": "en"},
 }
 FAILED = {"status": "failed", "result": None, "error": "timeout"}
 
@@ -308,11 +309,14 @@ def existing(*findings: dict) -> dict:
     return {"Read findings": [{"json": f} for f in findings or [{}]]}
 
 
-def verdicts(image: dict | None = None, category: dict | None = None) -> dict:
+def verdicts(
+    image: dict | None = None, category: dict | None = None, language: dict | None = None
+) -> dict:
     items = [
         call("image_description"),
         call("image_text_match", **(image or {})),
         call("category_check", **(category or {})),
+        call("description_language", **(language or {})),
     ]
     return run_node("Apply verdicts", existing(), items)[0]["json"]
 
@@ -356,14 +360,22 @@ def test_safety_information_that_looks_wrong_goes_to_review_with_its_values():
 
 
 def test_description_in_another_language_goes_to_review():
-    product = verdicts(image={"result": {**IMAGE_OK, "text_language": "it"}})
+    product = verdicts(language={"result": {"text_language": "it"}})
     assert kinds(product) == [("language_mismatch", "needs_review")]
     assert json.loads(product["findings"][0]["details"]) == {"declared": "en", "detected": "it"}
     assert product["status"] == "held"
 
 
-def test_comparison_without_an_answer_says_nothing_of_the_language():
-    product = verdicts(image={"status": "invalid_response", "result": None, "answer": {}})
+def test_description_partly_about_another_product_goes_to_review_with_the_models_note():
+    answer = {**IMAGE_OK, "same_product_throughout": False, "reason": "A rabbit and a turtle."}
+    product = verdicts(image={"result": answer})
+    assert kinds(product) == [("text_contradiction", "needs_review")]
+    assert json.loads(product["findings"][0]["details"]) == {"reason": "A rabbit and a turtle."}
+    assert product["status"] == "held"
+
+
+def test_language_check_without_an_answer_says_nothing_of_the_language():
+    product = verdicts(language={"status": "invalid_response", "result": None, "answer": {}})
     assert kinds(product) == [("model_invalid_response", "needs_review")]
 
 

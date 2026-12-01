@@ -695,17 +695,41 @@
       "waitBetweenTries": 2000
     },
     {
-      "id": "f4000000-0000-4000-8000-000000000014",
-      "name": "Report not sent",
-      "type": "n8n-nodes-base.stopAndError",
-      "typeVersion": 1,
-      "executeOnce": true,
+      "id": "f4000000-0000-4000-8000-000000000015",
+      "name": "Unsent list",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
-        1760,
-        320
+        2420,
+        200
       ],
+      "executeOnce": true,
       "parameters": {
-        "errorMessage": "=The list to {{ $('When called by another workflow').first().json.partner_id }} could not be sent: {{ $('Send e-mail').first().json.error?.message ?? $('Send e-mail').first().json.error }}"
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "o1",
+              "name": "partner_id",
+              "type": "string",
+              "value": "={{ $('When called by another workflow').first().json.partner_id }}"
+            },
+            {
+              "id": "o2",
+              "name": "sent",
+              "type": "boolean",
+              "value": "={{ !$('Send e-mail').first().json.error }}"
+            },
+            {
+              "id": "o3",
+              "name": "error",
+              "type": "string",
+              "value": "={{ $('Send e-mail').first().json.error?.message ?? $('Send e-mail').first().json.error ?? '' }}"
+            }
+          ]
+        }
       }
     }
   ],
@@ -840,7 +864,7 @@
       "main": [
         [
           {
-            "node": "Report not sent",
+            "node": "Unsent list",
             "type": "main",
             "index": 0
           }

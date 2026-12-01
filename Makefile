@@ -45,7 +45,7 @@ intake:
 	@echo "catalog-intake finished"
 
 # One run of the evaluation set through the gate from empty tables, scored against the answer key
-# into docs/evaluation/runs. Calls the model for every product that passes the rules.
+# into out/evaluation. Calls the model for every product that passes the rules.
 eval:
 	$(MAKE) data SET=eval
 	$(MAKE) reset-state

@@ -34,3 +34,18 @@ def test_language_of_the_feed_is_part_of_the_checked_content():
     german, italian = mapped("de"), mapped("it")
     assert (german["language"], json.loads(german["checked_content"])["language"]) == ("de", "de")
     assert german["checked_content"] != italian["checked_content"]
+
+
+def test_manager_is_told_of_new_findings_after_the_state_of_the_run_is_saved():
+    from n8n_code import WORKFLOWS
+
+    workflow = json.loads((WORKFLOWS / "catalog-intake.json").read_text())
+    nodes = {n["name"]: n for n in workflow["nodes"]}
+    after = workflow["connections"]
+    assert after["Save feed state"]["main"][0][0]["node"] == "Notice request"
+    assert after["Notice request"]["main"][0][0]["node"] == "Review notice"
+    assert nodes["Review notice"]["parameters"]["workflowId"]["value"] == "reviewnotice001"
+    # A notice that cannot be sent is reported as that: the findings of the run are saved.
+    assert nodes["Review notice"]["onError"] == "continueErrorOutput"
+    assert after["Review notice"]["main"][1][0]["node"] == "Report notice failure"
+    assert "findings are saved" in nodes["Report notice failure"]["parameters"]["errorMessage"]

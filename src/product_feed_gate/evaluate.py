@@ -10,8 +10,26 @@ from pathlib import Path
 from product_feed_gate import n8n_setup
 
 ANSWER_KEY = Path("out/feed/answer_key.json")
-RUNS = Path("docs/evaluation/runs")
+RUNS = Path("out/evaluation")
 CHECK_FAILURES = ("model_unavailable", "model_invalid_response")
+# What a run keeps of every model call, so that a finding can be traced to the answer behind it.
+CALL_FIELDS = (
+    "partner_id",
+    "product_id",
+    "task",
+    "status",
+    "verdict",
+    "answer",
+    "prompt_version",
+    "execution_id",
+    "cost_usd",
+    "input_tokens",
+    "output_tokens",
+)
+
+
+def kept_calls(calls: list[dict]) -> list[dict]:
+    return [{field: call.get(field) for field in CALL_FIELDS} for call in calls]
 
 
 def _kind(finding: dict) -> str:
@@ -93,8 +111,10 @@ def main(argv: list[str] | None = None) -> None:
     RUNS.mkdir(parents=True, exist_ok=True)
     saved = RUNS / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
     saved.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    answers = saved.with_name(f"{saved.stem}-calls.json")
+    answers.write_text(json.dumps(kept_calls(calls), indent=1, ensure_ascii=False) + "\n")
     print(json.dumps({k: v for k, v in result.items() if k != "findings"}, indent=2))
-    print(f"saved to {saved}")
+    print(f"saved to {saved}, model answers to {answers}")
 
 
 if __name__ == "__main__":

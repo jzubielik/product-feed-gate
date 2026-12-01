@@ -475,6 +475,72 @@
         "mode": "once",
         "options": {}
       }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000104",
+      "name": "Notice request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3300,
+        300
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "run_id",
+              "name": "run_id",
+              "value": "={{ $('Run').first().json.run_id }}",
+              "type": "string"
+            },
+            {
+              "id": "started_at",
+              "name": "started_at",
+              "value": "={{ $('Run').first().json.started_at }}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000105",
+      "name": "Review notice",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3520,
+        300
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "reviewnotice001"
+        },
+        "mode": "once",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000106",
+      "name": "Report notice failure",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        3740,
+        400
+      ],
+      "parameters": {
+        "errorMessage": "=The retrieval completed and its findings are saved. Only the notification about new findings could not be sent. Cause: {{ $json.error?.message ?? $json.error }}"
+      }
     }
   ],
   "connections": {
@@ -671,6 +737,40 @@
         [
           {
             "node": "Run report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save feed state": {
+      "main": [
+        [
+          {
+            "node": "Notice request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notice request": {
+      "main": [
+        [
+          {
+            "node": "Review notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review notice": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Report notice failure",
             "type": "main",
             "index": 0
           }

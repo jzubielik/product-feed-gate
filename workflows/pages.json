@@ -223,7 +223,7 @@
               "id": "message",
               "name": "message",
               "type": "string",
-              "value": "={{ $json.error?.message ?? $json.error ?? 'the page gave nothing to show' }}"
+              "value": "={{ $json.error?.message ?? $json.error ?? 'the page returned no content' }}"
             }
           ]
         }
@@ -278,7 +278,7 @@
         300
       ],
       "parameters": {
-        "errorMessage": "=The page “{{ $('Failure').first().json.title }}” could not be shown: {{ $('Failure').first().json.message }}"
+        "errorMessage": "=The page “{{ $('Failure').first().json.title }}” could not be displayed. Cause: {{ $('Failure').first().json.message }}"
       }
     }
   ],

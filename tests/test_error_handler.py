@@ -32,6 +32,16 @@ def test_alert_has_its_own_words_for_every_workflow_that_reports(field):
     assert [name for name in reporting if f'"{name}": ' not in words["value"]] == []
 
 
+def test_alert_shows_the_words_a_workflow_reported_its_failure_with():
+    # n8n replaces a message that holds a network error code (ENOTFOUND, ECONNREFUSED) with a
+    # general one and keeps the text a Stop and Error node gave as the first of `messages`.
+    handler = next(load(p) for p in WORKFLOWS if load(p)["id"] == HANDLER)
+    failure = next(n for n in handler["nodes"] if n["name"] == "Failure")
+    fields = {a["name"]: a["value"] for a in failure["parameters"]["assignments"]["assignments"]}
+    assert "stopAndError" in fields["message"]
+    assert "error.messages?.[0]" in fields["message"]
+
+
 def test_alert_is_sent_before_the_failure_is_recorded():
     handler = next(load(p) for p in WORKFLOWS if load(p)["id"] == HANDLER)
     order = ["On error"]

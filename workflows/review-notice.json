@@ -1,0 +1,454 @@
+{
+  "id": "reviewnotice001",
+  "name": "review-notice",
+  "nodes": [
+    {
+      "id": "f9000000-0000-4000-8000-000000000001",
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000002",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "started_at",
+              "name": "started_at",
+              "value": "={{ $('When called by another workflow').first().json.started_at }}",
+              "type": "string"
+            },
+            {
+              "id": "review_url",
+              "name": "review_url",
+              "value": "http://localhost:5678/webhook/review",
+              "type": "string"
+            },
+            {
+              "id": "from",
+              "name": "from",
+              "value": "catalogue-quality@shop.example",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000003",
+      "name": "Read findings to decide",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        -100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "findings"
+        },
+        "returnAll": true,
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "state",
+              "condition": "eq",
+              "keyValue": "needs_review"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000004",
+      "name": "Read partners",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        100
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "partners"
+        },
+        "returnAll": true
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000005",
+      "name": "Flags",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "partner_id",
+              "name": "partner_id",
+              "value": "={{ $json.partner_id }}",
+              "type": "string"
+            },
+            {
+              "id": "waiting",
+              "name": "waiting",
+              "value": 1,
+              "type": "number"
+            },
+            {
+              "id": "added",
+              "name": "added",
+              "value": "={{ $json.created_at >= $('Settings').first().json.started_at ? 1 : 0 }}",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000006",
+      "name": "Per partner",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "sum",
+              "field": "waiting"
+            },
+            {
+              "aggregation": "sum",
+              "field": "added"
+            }
+          ]
+        },
+        "fieldsToSplitBy": "partner_id",
+        "options": {}
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000007",
+      "name": "With manager",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByFields",
+        "fieldsToMatchString": "partner_id",
+        "joinMode": "enrichInput1",
+        "options": {}
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000008",
+      "name": "Numbers",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "manager_email",
+              "name": "manager_email",
+              "value": "={{ $json.manager_email }}",
+              "type": "string"
+            },
+            {
+              "id": "waiting",
+              "name": "waiting",
+              "value": "={{ $json.sum_waiting }}",
+              "type": "number"
+            },
+            {
+              "id": "added",
+              "name": "added",
+              "value": "={{ $json.sum_added }}",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000009",
+      "name": "Per manager",
+      "type": "n8n-nodes-base.summarize",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "fieldsToSummarize": {
+          "values": [
+            {
+              "aggregation": "sum",
+              "field": "waiting"
+            },
+            {
+              "aggregation": "sum",
+              "field": "added"
+            }
+          ]
+        },
+        "fieldsToSplitBy": "manager_email",
+        "options": {}
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000010",
+      "name": "Any added",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "any",
+              "leftValue": "={{ $json.sum_added }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000011",
+      "name": "Notice",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "operation": "generateHtmlTemplate",
+        "html": "<div style=\"background:#f1f5f9;padding:32px 16px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;font-size:16px;line-height:1.5;color:#0f172a\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px\">\n<tr><td style=\"padding:28px 32px 28px\">\n<span style=\"display:inline-block;background:#dbeafe;color:#1e40af;font-size:13px;font-weight:700;line-height:1;padding:7px 12px;border-radius:999px\">New findings</span>\n<h1 style=\"font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-0.01em;margin:14px 0 12px\">{{ $json.sum_added }} new {{ $json.sum_added === 1 ? 'finding' : 'findings' }} to decide</h1>\n<p style=\"margin:0\">The latest feed retrieval added {{ $json.sum_added }} {{ $json.sum_added === 1 ? 'finding' : 'findings' }} that {{ $json.sum_added === 1 ? 'awaits' : 'await' }} a decision. {{ $json.sum_waiting === 1 ? '1 finding is' : $json.sum_waiting + ' findings are' }} waiting in total.</p>\n<p style=\"margin:24px 0 0\"><a href=\"{{ $('Settings').first().json.review_url }}\" style=\"display:inline-block;background:#2563eb;color:#ffffff;font-size:15px;font-weight:650;text-decoration:none;padding:11px 18px;border-radius:10px\">Open the review page</a></p>\n</td></tr>\n</table>\n</div>"
+      }
+    },
+    {
+      "id": "f9000000-0000-4000-8000-000000000012",
+      "name": "Send notice",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "={{ $('Settings').first().json.from }}",
+        "toEmail": "={{ $('Any added').item.json.manager_email }}",
+        "subject": "=Catalogue checks: {{ $('Any added').item.json.sum_added }} new {{ $('Any added').item.json.sum_added === 1 ? 'finding' : 'findings' }} to decide",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "smtp001",
+          "name": "mail"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read findings to decide",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read partners",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read findings to decide": {
+      "main": [
+        [
+          {
+            "node": "Flags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flags": {
+      "main": [
+        [
+          {
+            "node": "Per partner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Per partner": {
+      "main": [
+        [
+          {
+            "node": "With manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read partners": {
+      "main": [
+        [
+          {
+            "node": "With manager",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "With manager": {
+      "main": [
+        [
+          {
+            "node": "Numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Numbers": {
+      "main": [
+        [
+          {
+            "node": "Per manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Per manager": {
+      "main": [
+        [
+          {
+            "node": "Any added",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any added": {
+      "main": [
+        [
+          {
+            "node": "Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notice": {
+      "main": [
+        [
+          {
+            "node": "Send notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

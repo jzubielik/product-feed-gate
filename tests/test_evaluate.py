@@ -71,3 +71,24 @@ def test_rule_defects_are_scored_like_the_others():
     checks = {c["finding"]: c for c in evaluate.score(answers, findings)["checks"]}
     assert checks["ean_invalid"]["found"] == 1
     assert checks["safety_info_missing"]["missed"] == 1
+
+
+def test_every_model_call_is_kept_with_its_answer():
+    row = {
+        "id": 7,
+        "createdAt": "x",
+        "partner_id": "P",
+        "product_id": "A",
+        "task": "description_language",
+        "status": "ok",
+        "verdict": None,
+        "answer": '{"text_language": "en"}',
+        "prompt_version": "8",
+        "execution_id": "31",
+        "cost_usd": 0.001,
+        "input_tokens": 900,
+        "output_tokens": 60,
+    }
+    [kept] = evaluate.kept_calls([row])
+    assert kept == {k: row[k] for k in evaluate.CALL_FIELDS}
+    assert kept["answer"] == '{"text_language": "en"}'

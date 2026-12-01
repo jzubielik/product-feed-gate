@@ -1,4 +1,6 @@
 import json
+import zlib
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 import pytest
@@ -14,7 +16,7 @@ PARTNERS = [
 
 def finding(partner: str, product_id: str, type_: str, state: str = "confirmed") -> dict:
     return {
-        "id": hash((partner, product_id, type_)) % 1000,
+        "id": zlib.crc32(f"{partner}/{product_id}/{type_}".encode()) % 1000 + 1,
         "partner_id": partner,
         "product_id": product_id,
         "type": type_,
@@ -25,16 +27,34 @@ def finding(partner: str, product_id: str, type_: str, state: str = "confirmed")
 
 
 @pytest.mark.parametrize(
-    ("trigger", "partner"),
-    [({}, ""), ({"partner": "A"}, "A"), ({"body": {"partner": "B"}}, "B")],
+    ("trigger", "partner", "scheduled"),
+    [
+        ({}, "", False),
+        ({"partner": "A"}, "A", False),
+        ({"body": {"partner": "B"}}, "B", False),
+        ({"scheduled": True}, "", True),
+    ],
 )
-def test_scope_is_one_partner_or_all(trigger, partner):
-    assert run_node("Scope", {}, [{"json": trigger}]) == [{"json": {"partner": partner}}]
+def test_scope_is_one_partner_or_all_and_says_whether_the_schedule_asked(
+    trigger, partner, scheduled
+):
+    scope = {"partner": partner, "scheduled": scheduled}
+    assert run_node("Scope", {}, [{"json": trigger}]) == [{"json": scope}]
 
 
-def to_send(rows: list, partner: str = "") -> list:
+def test_hourly_run_is_the_only_one_marked_as_scheduled():
+    workflow = json.loads((WORKFLOWS / "partner-lists.json").read_text())
+    after = {a: c["main"][0][0]["node"] for a, c in workflow["connections"].items()}
+    assert (after["Every hour"], after["Scheduled"]) == ("Scheduled", "Scope")
+    assert (after["Run via webhook"], after["When called by another workflow"]) == (
+        "Scope",
+        "Scope",
+    )
+
+
+def to_send(rows: list, partner: str = "", scheduled: bool = False) -> list:
     nodes = {
-        "Scope": [{"json": {"partner": partner}}],
+        "Scope": [{"json": {"partner": partner, "scheduled": scheduled}}],
         "Read findings": [{"json": r} for r in rows],
     }
     return [f["json"]["product_id"] for f in run_node("To send", nodes, [])]
@@ -55,6 +75,29 @@ def test_only_confirmed_findings_about_the_product_are_sent():
 
 def test_one_partner_can_be_sent_alone():
     assert to_send(ROWS, partner="B") == ["5"]
+
+
+def decided(minutes_ago: int, product_id: str) -> dict:
+    at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+    confirmed = finding("A", product_id, "image_mismatch")
+    return {**confirmed, "decided_by": "anna", "decided_at": at.isoformat()}
+
+
+CONFIRMED = [
+    # A rule confirmed it: nobody can cancel it.
+    {**finding("A", "1", "ean_invalid"), "decided_by": "", "decided_at": ""},
+    decided(5, "2"),
+    decided(61, "3"),
+]
+
+
+def test_hourly_list_leaves_an_hour_to_cancel_a_confirmation():
+    assert to_send(CONFIRMED, scheduled=True) == ["1", "3"]
+
+
+def test_list_asked_for_now_does_not_wait():
+    assert to_send(CONFIRMED) == ["1", "2", "3"]
+    assert to_send(CONFIRMED, partner="A") == ["1", "2", "3"]
 
 
 def described(f: dict, wrong: str = "Wrong.", todo: str = "Fix.") -> dict:
@@ -206,7 +249,13 @@ def test_each_list_is_marked_sent_in_the_run_that_sends_it():
     order = ["Send e-mail"]
     while order[-1] in workflow["connections"]:
         order.append(workflow["connections"][order[-1]]["main"][0][0]["node"])
-    assert order == ["Send e-mail", "Sent findings", "Mark sent", "Events", "Save events"]
+    assert order == [
+        "Send e-mail",
+        "Sent findings",
+        "Mark sent",
+        "Events",
+        "Save events",
+    ]
 
 
 def test_attempt_is_logged_before_the_mail_leaves():
@@ -230,10 +279,16 @@ def test_mail_that_did_not_leave_is_logged(mail, events):
     assert [e["json"]["event"] for e in logged_events] == events
 
 
-def test_list_that_could_not_be_sent_is_logged_and_then_reported():
+def test_list_says_how_its_sending_ended_after_it_is_logged():
     workflow = json.loads((WORKFLOWS / "send-list.json").read_text())
     after = {a: c["main"][0][0]["node"] for a, c in workflow["connections"].items()}
-    assert (after["Not sent"], after["Save not sent"]) == ("Save not sent", "Report not sent")
+    assert (after["Not sent"], after["Save not sent"]) == ("Save not sent", "Unsent list")
+    # The workflow gives back what its last node gave: a list that was sent ends without
+    # anything, a list that was not ends with its partner and the error.
+    assert "Save events" not in after
+    # A list that was not sent must not stop the run: the lists of the other partners still go
+    # out, and the caller reports every one that did not.
+    assert not [n for n in workflow["nodes"] if n["type"].endswith("stopAndError")]
 
 
 def test_recording_is_retried_and_its_failure_stops_the_run():
@@ -246,9 +301,16 @@ def test_recording_is_retried_and_its_failure_stops_the_run():
     assert "onError" not in nodes["Mark sent"]
 
 
-def test_one_list_that_fails_does_not_stop_the_others_and_is_reported_with_its_partner():
+def test_one_list_that_fails_does_not_stop_the_others_and_every_failure_is_reported():
     workflow = json.loads((WORKFLOWS / "partner-lists.json").read_text())
     nodes = {n["name"]: n for n in workflow["nodes"]}
+    after = workflow["connections"]
     assert nodes["Send list"]["onError"] == "continueErrorOutput"
-    assert workflow["connections"]["Send list"]["main"][1][0]["node"] == "Report failure"
-    assert "partner_id" in nodes["Report failure"]["parameters"]["errorMessage"]
+    # Lists that say they were not sent and lists whose sending stopped with an error.
+    assert [out[0]["node"] for out in after["Send list"]["main"]] == ["Outcomes", "Outcomes"]
+    assert after["Outcomes"]["main"][0][0]["node"] == "Not sent"
+    assert after["Not sent"]["main"][0][0]["node"] == "Report failure"
+    report = nodes["Report failure"]
+    assert report["executeOnce"] is True
+    assert "$input.all()" in report["parameters"]["errorMessage"]
+    assert "partner_id" in report["parameters"]["errorMessage"]

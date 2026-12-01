@@ -8,6 +8,7 @@ run_node = partial(run_node, "llm-call")
 
 PRODUCT = {"partner_id": "P1", "product_id": "X", "content_hash": "h"}
 IMAGE_OK = {
+    "same_product_throughout": True,
     "text_kind": "shorts",
     "text_colour": "grey",
     "kind_shown": True,
@@ -16,7 +17,6 @@ IMAGE_OK = {
     "mismatch_type": None,
     "confidence": 0.9,
     "reason": "Fits.",
-    "text_language": "de",
 }
 IN_CHINOS = {**PRODUCT, "category": "Apparel > Shorts > Chino Shorts"}
 
@@ -58,15 +58,8 @@ def test_valid_answer_is_ok_and_names_its_execution():
 @pytest.mark.parametrize(
     "answer",
     [
-        {**IMAGE_OK, "image_verdict": "maybe"},
-        {**IMAGE_OK, "image_verdict": "mismatch"},
-        {**IMAGE_OK, "mismatch_type": "different_color"},
         {**IMAGE_OK, "confidence": 2},
         {k: v for k, v in IMAGE_OK.items() if k != "reason"},
-        {k: v for k, v in IMAGE_OK.items() if k != "text_language"},
-        {**IMAGE_OK, "text_language": "German"},
-        {**IMAGE_OK, "text_language": "DE"},
-        {**IMAGE_OK, "text_language": "mixed"},
     ],
 )
 def test_image_answer_outside_the_schema_is_invalid(answer):
@@ -91,23 +84,49 @@ NO_COLOUR_IN_TEXT = {**IMAGE_OK, "text_colour": None, "colour_shown": None}
 
 
 @pytest.mark.parametrize("answer", [OTHER_PRODUCT, OTHER_COLOUR, NO_COLOUR_IN_TEXT])
-def test_verdict_that_follows_from_what_is_shown_is_ok(answer):
-    assert result("image_text_match", {"output": answer})["status"] == "ok"
+def test_verdict_that_follows_from_what_is_shown_is_kept(answer):
+    call = result("image_text_match", {"output": answer})
+    assert (call["status"], call["result"]) == ("ok", answer)
+
+
+@pytest.mark.parametrize(
+    ("answer", "mismatch"),
+    [
+        # The product and its colour are shown, yet the model's verdict is a mismatch.
+        (
+            {**IMAGE_OK, "image_verdict": "mismatch", "mismatch_type": "different_product"},
+            "different_product",
+        ),
+        ({**IMAGE_OK, "image_verdict": "mismatch"}, "different_product"),
+        ({**IMAGE_OK, "mismatch_type": "different_color"}, "different_color"),
+        # The model's kind of mismatch stays, whatever it said is shown.
+        ({**OTHER_PRODUCT, "mismatch_type": "different_color"}, "different_color"),
+        # The colour is not shown, yet the model's verdict is a match.
+        ({**OTHER_COLOUR, "image_verdict": "match", "mismatch_type": None}, "different_color"),
+    ],
+)
+def test_answer_that_contradicts_itself_goes_to_a_reviewer_as_a_mismatch(answer, mismatch):
+    call = result("image_text_match", {"output": answer})
+    assert call["status"] == "ok"
+    assert (call["result"]["image_verdict"], call["result"]["mismatch_type"]) == (
+        "mismatch",
+        mismatch,
+    )
+    assert call["result"]["reason"] == answer["reason"]
 
 
 @pytest.mark.parametrize(
     "answer",
     [
-        # The product and its colour are shown, yet the verdict is a mismatch.
-        {**IMAGE_OK, "image_verdict": "mismatch", "mismatch_type": "different_product"},
-        {**OTHER_PRODUCT, "mismatch_type": "different_color"},
-        {**OTHER_COLOUR, "image_verdict": "match", "mismatch_type": None},
         {**IMAGE_OK, "kind_shown": "yes"},
         {k: v for k, v in IMAGE_OK.items() if k != "colour_shown"},
         {**IMAGE_OK, "text_kind": ""},
+        {**IMAGE_OK, "image_verdict": "maybe"},
+        {**IMAGE_OK, "same_product_throughout": "no"},
+        {k: v for k, v in IMAGE_OK.items() if k != "same_product_throughout"},
     ],
 )
-def test_verdict_that_does_not_follow_from_what_is_shown_is_invalid(answer):
+def test_answer_that_does_not_say_what_is_shown_is_invalid(answer):
     assert result("image_text_match", {"output": answer})["status"] == "invalid_response"
 
 
@@ -236,6 +255,17 @@ def test_every_task_has_its_own_way_through_the_workflow():
     tasks = [rule["outputKey"] for rule in switch["parameters"]["rules"]["values"]]
     ways = [out[0]["node"] for out in workflow["connections"]["Task"]["main"]]
     assert [way.lower().replace(" ", "_") for way in ways] == tasks
+
+
+def test_language_code_is_ok():
+    call = result("description_language", {"output": {"text_language": "de"}})
+    assert (call["status"], call["result"]) == ("ok", {"text_language": "de"})
+
+
+@pytest.mark.parametrize("answer", [{}, {"text_language": "German"}, {"text_language": "DE"}])
+def test_language_that_is_not_a_code_is_invalid(answer):
+    call = result("description_language", {"output": answer})
+    assert (call["status"], call["answer"]) == ("invalid_response", answer)
 
 
 FIELDS = {"manufacturer_name": "n/a", "manufacturer_address": "Lindenstraße 12, 10115 Berlin"}

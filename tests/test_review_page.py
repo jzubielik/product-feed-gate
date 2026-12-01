@@ -1,6 +1,7 @@
 import base64
 import json
 import re
+import zlib
 from functools import partial
 
 import pytest
@@ -21,7 +22,8 @@ CONTENT = {
 
 def finding(product_id: str, type_: str, state: str, source: str = "model", **fields) -> dict:
     return {
-        "id": fields.pop("id", abs(hash((product_id, type_))) % 1000),
+        # Rows of a data table are numbered from 1, the same in every run of the tests.
+        "id": fields.pop("id", zlib.crc32(f"{product_id}/{type_}".encode()) % 1000 + 1),
         "partner_id": fields.pop("partner_id", "P1"),
         "product_id": product_id,
         "type": type_,
@@ -86,7 +88,14 @@ def described(type_: str, details, source: str = "model") -> dict:
             {"mismatch_type": "different_product", "reason": "Bottles."},
             "model",
             "The image shows a different product than the text describes.",
-            "Replace the image",
+            "Replace the image, or correct the text so that both show the same product.",
+        ),
+        (
+            "text_contradiction",
+            {"reason": "A rabbit and a turtle."},
+            "model",
+            "A part of the description is about a different product than the name.",
+            "Correct the description so that all of it is about this product.",
         ),
         (
             "language_mismatch",
@@ -347,10 +356,10 @@ def test_failed_check_can_only_be_dismissed_or_left():
     assert "Partner will be asked to" not in html
 
 
-def test_failed_check_names_no_finder():
-    failed = with_text(finding("A", "model_unavailable", "needs_review"))
-    assert '<small class="by">' not in page([card("A", failed)])
-    assert '<small class="by">Model' in page([card("A", suspicion())])
+def test_a_finding_to_decide_names_no_finder():
+    html = page([card("A", suspicion(confidence="0.9"))])
+    assert "chip violet" not in html
+    assert "confidence" not in html
 
 
 def test_failed_check_is_told_as_a_warning():
@@ -499,12 +508,6 @@ def test_description_is_folded_and_escaped():
     html = page([card("A", suspicion())])
     assert "<details><summary>Product description</summary>" in html
     assert "Wide brim &lt;b&gt;hat&lt;/b&gt;" in html
-
-
-def test_confidence_always_has_two_decimals():
-    html = page([card("A", suspicion(confidence="1"), suspicion(id=2, confidence="0.9"))])
-    assert "Model, confidence 1.00" in html
-    assert "Model, confidence 0.90" in html
 
 
 def test_decisions_already_made_are_not_listed_on_this_page():

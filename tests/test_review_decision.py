@@ -200,19 +200,35 @@ def test_cancelling_a_dismissal_takes_the_product_out_of_the_shop_again():
     assert result["product"]["content_hash"] == "h"
 
 
+NO_LONGER = "This finding is now “{}”, so this decision no longer applies. Reload the page."
+
+
 @pytest.mark.parametrize(
     ("finding_id", "status", "reason"),
     [
         # Nothing was decided yet.
-        ("1", 409, "finding is needs_review"),
+        (
+            "1",
+            409,
+            NO_LONGER.format("needs review"),
+        ),
         # The partner already has it.
-        ("14", 409, "finding is sent_to_partner"),
+        (
+            "14",
+            409,
+            NO_LONGER.format("sent to partner"),
+        ),
         # A rule confirmed it.
-        ("7", 409, "only a verdict of a reviewer can be cancelled"),
+        ("7", 409, "Only a decision made by a reviewer can be cancelled."),
         # Nobody is recorded as having dismissed it.
-        ("6", 409, "only a verdict of a reviewer can be cancelled"),
+        ("6", 409, "Only a decision made by a reviewer can be cancelled."),
         # The partner has sent a new version since the dismissal.
-        ("13", 409, "the partner has sent a new version of this product since"),
+        (
+            "13",
+            409,
+            "The partner has sent a new version of this product since this decision, "
+            "so it can no longer be cancelled.",
+        ),
     ],
 )
 def test_verdict_that_cannot_be_cancelled(finding_id, status, reason):

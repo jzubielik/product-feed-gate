@@ -355,6 +355,49 @@ def test_page_says_the_language_shares_the_call_of_the_image():
     assert f"<td>Description language</td><td>3</td><td>1</td><td>100%</td>{shared}" in html
 
 
+def test_language_asked_in_a_call_of_its_own_has_its_calls_and_cost():
+    calls = [
+        call("1", "image_text_match", "7", 0.002, DAY + "08:00:00Z"),
+        call("2", "image_text_match", "7", 0.002, DAY + "08:00:00Z"),
+        call("2", "description_language", "7", 0.001, DAY + "08:00:00Z"),
+    ]
+    result = language_numbers(calls)
+    language, image, text = result["versions"]
+    assert (language["task"], language["calls"]) == ("description_language", 1)
+    assert language["cost_per_1000_usd"] == pytest.approx(1.0)
+    assert (language["suspicions_decided"], language["suspicions_dismissed"]) == (1, 1)
+    assert (image["task"], image["suspicions_decided"]) == ("image_text_match", 1)
+    # The same version asks in the image comparison whether the description is about one product.
+    assert (text["task"], text["calls"], text["suspicions_decided"]) == (
+        "text_consistency",
+        None,
+        0,
+    )
+    html = run_node("Build page", {}, [{"json": result}])[0]["json"]["html"]
+    assert "<td>Description language</td><td>7</td><td>1</td><td>100%</td><td>0 of 1</td>" in html
+
+
+def test_description_against_name_is_a_check_of_its_own_in_the_call_that_compares_the_image():
+    calls = [call("1", "image_text_match", "7", 0.002, DAY + "08:00:00Z")]
+    findings = [
+        finding("1", "text_contradiction", "dismissed", DAY + "08:00:00Z", DAY + "10:00:00Z")
+    ]
+    events = [event(DAY + "10:00:00Z", "dismissed", "1", "text_contradiction")]
+    result = numbers(findings=findings, events=events, runs=[], calls=calls)
+    image, text = result["versions"]
+    assert (image["task"], image["calls"], image["suspicions_decided"]) == (
+        "image_text_match",
+        1,
+        0,
+    )
+    assert (text["task"], text["calls"]) == ("text_consistency", None)
+    assert (text["suspicions_decided"], text["suspicions_dismissed"]) == (1, 1)
+    html = run_node("Build page", {}, [{"json": result}])[0]["json"]["html"]
+    shared = '<td class="shared" colspan="2">Shared with Image against text</td>'
+    assert f"<td>Description against name</td><td>7</td><td>1</td><td>100%</td>{shared}" in html
+    assert "Description is partly about a different product" in html
+
+
 def test_safety_information_check_is_a_check_of_its_own():
     calls = [call("1", "safety_info_check", "4", 0.001, DAY + "08:00:00Z")]
     findings = [

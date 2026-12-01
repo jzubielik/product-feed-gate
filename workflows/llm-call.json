@@ -146,6 +146,30 @@
               },
               "renameOutput": true,
               "outputKey": "safety_info_check"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "description_language",
+                    "leftValue": "={{ $json.task }}",
+                    "rightValue": "description_language",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "description_language"
             }
           ]
         },
@@ -213,7 +237,7 @@
           "messageValues": [
             {
               "type": "SystemMessagePromptTemplate",
-              "message": "You compare the text of a product of an online shop catalogue with a description of its image, written by someone who saw only the image and guessed the names of things.\nThe text defines the product: it is what the seller sells and ships. The image only illustrates it: it may show the product worn or used together with other items, in its box, or as one part of a set.\nAnswer the fields in this order.\ntext_kind: the kind of product the text sells, in one or two words.\ntext_colour: the colour the name or the text states for the product; null if it states none. A material is not a colour.\nkind_shown: true if one of the things in the image description can be a product of text_kind, judged by its shape and parts as described, not by the name the describer gave it; false if nothing in it can be.\ncolour_shown: null if text_colour is null or kind_shown is false; otherwise true if text_colour, or a shade close to it, is one of the colours of that thing; false if none of its colours is close.\nreason: one sentence.\nimage_verdict: \"mismatch\" if kind_shown is false or colour_shown is false, otherwise \"match\".\nmismatch_type: \"different_product\" if kind_shown is false, \"different_color\" if colour_shown is false, null for a match.\nconfidence: from 0 to 1.\ntext_language: the ISO 639-1 code of the language most of the description is written in (for example \"de\", \"it\", \"en\"); brand and product names do not count."
+              "message": "You compare the text of a product of an online shop catalogue with a description of its image, written by someone who saw only the image and guessed the names of things.\nThe text defines the product: it is what the seller sells and ships. The image only illustrates it: it may show the product worn or used together with other items, in its box, or as one part of a set.\nRead the name and the whole description first: some descriptions call the product by another name than the product's name does, or than their own first sentence does.\nAnswer the fields in this order.\nsame_product_throughout: true if the name and every part of the description are about the same product; false if some part is about a different one.\ntext_kind: the kind of product the text sells, in one or two words.\ntext_colour: the colour the name or the text states for the product; null if it states none. A material is not a colour.\nkind_shown: true if one of the things in the image description can be a product of text_kind, judged by its shape and parts as described, not by the name the describer gave it; false if nothing in it can be.\ncolour_shown: null if text_colour is null or kind_shown is false; otherwise true if text_colour, or a shade close to it, is one of the colours of that thing; false if none of its colours is close.\nreason: one sentence.\nimage_verdict: \"mismatch\" if kind_shown is false or colour_shown is false, otherwise \"match\".\nmismatch_type: \"different_product\" if kind_shown is false, \"different_color\" if colour_shown is false, null for a match.\nconfidence: from 0 to 1."
             }
           ]
         }
@@ -230,7 +254,7 @@
       ],
       "parameters": {
         "schemaType": "manual",
-        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"text_kind\": {\n      \"type\": \"string\"\n    },\n    \"text_colour\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"kind_shown\": {\n      \"type\": \"boolean\"\n    },\n    \"colour_shown\": {\n      \"type\": [\n        \"boolean\",\n        \"null\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\"\n    },\n    \"image_verdict\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"match\",\n        \"mismatch\"\n      ]\n    },\n    \"mismatch_type\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"enum\": [\n        \"different_product\",\n        \"different_color\",\n        null\n      ]\n    },\n    \"confidence\": {\n      \"type\": \"number\"\n    },\n    \"text_language\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[a-z]{2}$\"\n    }\n  },\n  \"required\": [\n    \"text_kind\",\n    \"text_colour\",\n    \"kind_shown\",\n    \"colour_shown\",\n    \"reason\",\n    \"image_verdict\",\n    \"mismatch_type\",\n    \"confidence\",\n    \"text_language\"\n  ]\n}"
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"same_product_throughout\": {\n      \"type\": \"boolean\"\n    },\n    \"text_kind\": {\n      \"type\": \"string\"\n    },\n    \"text_colour\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"kind_shown\": {\n      \"type\": \"boolean\"\n    },\n    \"colour_shown\": {\n      \"type\": [\n        \"boolean\",\n        \"null\"\n      ]\n    },\n    \"reason\": {\n      \"type\": \"string\"\n    },\n    \"image_verdict\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"match\",\n        \"mismatch\"\n      ]\n    },\n    \"mismatch_type\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"enum\": [\n        \"different_product\",\n        \"different_color\",\n        null\n      ]\n    },\n    \"confidence\": {\n      \"type\": \"number\"\n    }\n  },\n  \"required\": [\n    \"same_product_throughout\",\n    \"text_kind\",\n    \"text_colour\",\n    \"kind_shown\",\n    \"colour_shown\",\n    \"reason\",\n    \"image_verdict\",\n    \"mismatch_type\",\n    \"confidence\"\n  ]\n}"
       }
     },
     {
@@ -308,7 +332,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const request = $('When called by another workflow').item.json;\nconst answer = $json;\nconst oneOf = (value, allowed) => allowed.includes(value);\nconst scored = (r) =>\n  typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 && typeof r.reason === 'string';\n\nconst filled = (value) => typeof value === 'string' && value.trim() !== '';\nconst leafOf = (path) => String(path ?? '').split(' > ').pop();\n// What the model is asked about: the assigned category among its siblings, not marked.\nconst candidatesOf = (req) => [...(req.siblings ?? []), leafOf(req.product?.category)].sort();\n// The model says where the product fits; the verdict on the seller's category follows here.\n// A category is wrong when the product fits a sibling and not the one assigned, or fits none of\n// them and is not of the kind the branch holds. A product may fit more than one category.\nconst categoryVerdict = (r, req) => {\n  const assigned = leafOf(req.product?.category);\n  const fitting = r.answers.filter((a) => a.fits).map((a) => a.category);\n  const others = fitting.filter((c) => c !== assigned);\n  const suspicious = !fitting.includes(assigned) && (others.length > 0 || !r.under_parent);\n  const naming_sibling = suspicious && others.length ? others[0] : null;\n  return {\n    ...r,\n    category_verdict: r.product_kind === null ? 'insufficient_data' : suspicious ? 'suspicious' : 'ok',\n    naming_sibling: r.product_kind === null ? null : naming_sibling,\n    reason: r.answers.find((a) => a.category === (naming_sibling ?? assigned)).reason,\n  };\n};\n\nconst VALID = {\n  image_description: (r) => filled(r.kind) && filled(r.colour) && filled(r.description),\n  // The verdict has to follow from what the model said is shown.\n  image_text_match: (r) => {\n    const type = r.kind_shown === false ? 'different_product' : r.colour_shown === false ? 'different_color' : null;\n    return (\n      filled(r.text_kind) &&\n      (r.text_colour === null || typeof r.text_colour === 'string') &&\n      typeof r.kind_shown === 'boolean' &&\n      (r.colour_shown === null || typeof r.colour_shown === 'boolean') &&\n      r.mismatch_type === type &&\n      r.image_verdict === (type ? 'mismatch' : 'match') &&\n      scored(r) &&\n      /^[a-z]{2}$/.test(r.text_language ?? '')\n    );\n  },\n  // An answer for each candidate of the branch, and no other.\n  category_check: (r) => {\n    const candidates = candidatesOf(request);\n    const answers = Array.isArray(r.answers) ? r.answers : [];\n    return (\n      (r.product_kind === null || filled(r.product_kind)) &&\n      typeof r.under_parent === 'boolean' &&\n      answers.length === candidates.length &&\n      candidates.every((c) => answers.filter((a) => a.category === c).length === 1) &&\n      answers.every((a) => typeof a.fits === 'boolean' && typeof a.reason === 'string') &&\n      typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1\n    );\n  },\n  category_suggestion: (r) =>\n    oneOf(r.suggested_category, request.categories ?? []) && typeof r.reason === 'string',\n  // One check for each field the model got, and no other.\n  safety_info_check: (r) => {\n    const asked = Object.keys(request.fields ?? {});\n    const checks = Array.isArray(r.checks) ? r.checks : [];\n    const answered = checks.map((c) => c.field);\n    return (\n      checks.length === asked.length &&\n      asked.every((f) => answered.filter((a) => a === f).length === 1) &&\n      checks.every((c) => typeof c.ok === 'boolean' && typeof c.reason === 'string')\n    );\n  },\n};\n// The message the output parser gives when the model's answer is not the JSON asked for.\nconst UNPARSED = \"Model output doesn't fit required format\";\n\n// Raised manually with every change of a prompt or schema in this workflow.\nconst PROMPT_VERSION = '6';\nconst call = {\n  task: request.task,\n  product: request.product,\n  run_id: request.run_id,\n  prompt_version: PROMPT_VERSION,\n  execution_id: $execution.id,\n};\nconst result = answer.output;\nif (result && typeof result === 'object' && VALID[request.task](result)) {\n  const derived = request.task === 'category_check' ? categoryVerdict(result, request) : result;\n  return { json: { ...call, status: 'ok', result: derived } };\n}\nif (result !== undefined || answer.error === UNPARSED) {\n  return { json: { ...call, status: 'invalid_response', result: null, answer: result ?? answer.error } };\n}\nreturn { json: { ...call, status: 'failed', result: null, error: String(answer.error ?? 'no answer') } };"
+        "jsCode": "const request = $('When called by another workflow').item.json;\nconst answer = $json;\nconst oneOf = (value, allowed) => allowed.includes(value);\nconst scored = (r) =>\n  typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1 && typeof r.reason === 'string';\n\nconst filled = (value) => typeof value === 'string' && value.trim() !== '';\nconst leafOf = (path) => String(path ?? '').split(' > ').pop();\n// What the model is asked about: the assigned category among its siblings, not marked.\nconst candidatesOf = (req) => [...(req.siblings ?? []), leafOf(req.product?.category)].sort();\n// The model says where the product fits; the verdict on the seller's category follows here.\n// A category is wrong when the product fits a sibling and not the one assigned, or fits none of\n// them and is not of the kind the branch holds. A product may fit more than one category.\nconst categoryVerdict = (r, req) => {\n  const assigned = leafOf(req.product?.category);\n  const fitting = r.answers.filter((a) => a.fits).map((a) => a.category);\n  const others = fitting.filter((c) => c !== assigned);\n  const suspicious = !fitting.includes(assigned) && (others.length > 0 || !r.under_parent);\n  const naming_sibling = suspicious && others.length ? others[0] : null;\n  return {\n    ...r,\n    category_verdict: r.product_kind === null ? 'insufficient_data' : suspicious ? 'suspicious' : 'ok',\n    naming_sibling: r.product_kind === null ? null : naming_sibling,\n    reason: r.answers.find((a) => a.category === (naming_sibling ?? assigned)).reason,\n  };\n};\n\n// The model gives the verdict. An answer that contradicts itself, with the verdict one way and\n// what it says is shown the other, is a mismatch too: a reviewer decides it with the model's reason.\nconst imageVerdict = (r) => {\n  const shown = r.kind_shown === false ? 'different_product' : r.colour_shown === false ? 'different_color' : null;\n  const mismatch = r.image_verdict === 'mismatch' || r.mismatch_type !== null || shown !== null;\n  const type = mismatch ? (r.mismatch_type ?? shown ?? 'different_product') : null;\n  return { ...r, image_verdict: mismatch ? 'mismatch' : 'match', mismatch_type: type };\n};\n\nconst VALID = {\n  image_description: (r) => filled(r.kind) && filled(r.colour) && filled(r.description),\n  image_text_match: (r) =>\n    typeof r.same_product_throughout === 'boolean' &&\n    filled(r.text_kind) &&\n    (r.text_colour === null || typeof r.text_colour === 'string') &&\n    typeof r.kind_shown === 'boolean' &&\n    (r.colour_shown === null || typeof r.colour_shown === 'boolean') &&\n    oneOf(r.image_verdict, ['match', 'mismatch']) &&\n    oneOf(r.mismatch_type, ['different_product', 'different_color', null]) &&\n    scored(r),\n  description_language: (r) => /^[a-z]{2}$/.test(r.text_language ?? ''),\n  // An answer for each candidate of the branch, and no other.\n  category_check: (r) => {\n    const candidates = candidatesOf(request);\n    const answers = Array.isArray(r.answers) ? r.answers : [];\n    return (\n      (r.product_kind === null || filled(r.product_kind)) &&\n      typeof r.under_parent === 'boolean' &&\n      answers.length === candidates.length &&\n      candidates.every((c) => answers.filter((a) => a.category === c).length === 1) &&\n      answers.every((a) => typeof a.fits === 'boolean' && typeof a.reason === 'string') &&\n      typeof r.confidence === 'number' && r.confidence >= 0 && r.confidence <= 1\n    );\n  },\n  category_suggestion: (r) =>\n    oneOf(r.suggested_category, request.categories ?? []) && typeof r.reason === 'string',\n  // One check for each field the model got, and no other.\n  safety_info_check: (r) => {\n    const asked = Object.keys(request.fields ?? {});\n    const checks = Array.isArray(r.checks) ? r.checks : [];\n    const answered = checks.map((c) => c.field);\n    return (\n      checks.length === asked.length &&\n      asked.every((f) => answered.filter((a) => a === f).length === 1) &&\n      checks.every((c) => typeof c.ok === 'boolean' && typeof c.reason === 'string')\n    );\n  },\n};\n// The message the output parser gives when the model's answer is not the JSON asked for.\nconst UNPARSED = \"Model output doesn't fit required format\";\n\n// Raised manually with every change of a prompt or schema in this workflow.\nconst PROMPT_VERSION = '7';\nconst call = {\n  task: request.task,\n  product: request.product,\n  run_id: request.run_id,\n  prompt_version: PROMPT_VERSION,\n  execution_id: $execution.id,\n};\nconst result = answer.output;\nif (result && typeof result === 'object' && VALID[request.task](result)) {\n  const derived =\n    request.task === 'category_check'\n      ? categoryVerdict(result, request)\n      : request.task === 'image_text_match'\n        ? imageVerdict(result)\n        : result;\n  return { json: { ...call, status: 'ok', result: derived } };\n}\nif (result !== undefined || answer.error === UNPARSED) {\n  return { json: { ...call, status: 'invalid_response', result: null, answer: result ?? answer.error } };\n}\nreturn { json: { ...call, status: 'failed', result: null, error: String(answer.error ?? 'no answer') } };"
       }
     },
     {
@@ -347,6 +371,44 @@
       "parameters": {
         "schemaType": "manual",
         "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"checks\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"field\": {\n            \"type\": \"string\"\n          },\n          \"reason\": {\n            \"type\": \"string\"\n          },\n          \"ok\": {\n            \"type\": \"boolean\"\n          }\n        },\n        \"required\": [\n          \"field\",\n          \"reason\",\n          \"ok\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"checks\"\n  ]\n}"
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000012",
+      "name": "Description language",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        660,
+        1100
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.product.description }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You get a text: the description of a product from an online shop catalogue. Say which language the text itself is written in.\nA description may also name languages as facts about the product, for example the language of its manual or its sound (\"Manual: FR, IT\", \"Sprache: Deutsch\"). Those are data about the product.\ntext_language: the ISO 639-1 code of the language most of the words of the text are written in (for example \"de\", \"it\", \"en\"); brand and product names do not count."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000013",
+      "name": "Language answer",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        820,
+        1260
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"text_language\": {\n      \"type\": \"string\",\n      \"pattern\": \"^[a-z]{2}$\"\n    }\n  },\n  \"required\": [\n    \"text_language\"\n  ]\n}"
       }
     }
   ],
@@ -398,6 +460,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Description language",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -426,6 +495,11 @@
           },
           {
             "node": "Safety info check",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Description language",
             "type": "ai_languageModel",
             "index": 0
           }
@@ -549,6 +623,35 @@
         [
           {
             "node": "Safety info check",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Description language": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Language answer": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Description language",
             "type": "ai_outputParser",
             "index": 0
           }
